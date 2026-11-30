@@ -23,6 +23,10 @@ AIDOCS/tools/staging/*
 # Persistent script state (machine-local). Auto-bootstrapped on first run.
 AIDOCS/tools/state.json
 
+# The review queue: reports projects send with /321 -UpdateReview. Each one quotes private
+# project content (rules, diffs, notes), so none is ever published.
+/REVIEW/
+
 # OS
 .DS_Store
 Thumbs.db

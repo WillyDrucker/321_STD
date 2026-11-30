@@ -1,52 +1,32 @@
-// routerQuickRef.mjs - reconcile the router body's "How to invoke" quick-ref block
-// against the actual skill bodies in AIDOCS/SKILL/. Drops lines whose `/321 -Flag`
-// has no matching SKILL_*.md, so a deregistered skill (graduated -Setup, any
-// skill_delete op) stops being advertised. Reads the live on-disk skill set, not
-// the registry, so it stays correct when called between an engine-class copy and
-// a sync (the upgrade flow) - the registry is one step behind the SKILL/ tree
-// there, and using it would prune a brand-new upstream flag the project's stale
-// dispatch does not know yet. Never invents lines for new skills (the upstream
-// router copy lands those verbatim), only prunes orphans.
-//
-// Called from upgrade (after the engine-class copy step) and from graduate (after
-// the -Setup deregistration). Idempotent.
+// routerQuickRef.mjs - keeps the router's "How to invoke" block honest: a /321 -Flag line whose
+// skill body is gone (a graduated -Setup, a skill_delete) is dropped. The live flags come from
+// the bodies on disk, never the registry, which lags the copy step mid-upgrade. New lines arrive
+// with upstream's router copy, so this only prunes. upgrade and graduate run it.
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
 
-import { flagFromFilename, frontmatterField } from "./sync.mjs";
+import { fromRoot, isFile, ROUTER } from "./paths.mjs";
+import { registeredSkills } from "./syncSkills.mjs";
 
 const BLOCK_RE = /(## How to invoke\s*\n+\s*```\n)([\s\S]*?)(\n?```\n)/;
 
-export function reconcileRouterQuickRef(root, dryRun = false) {
-  const routerPath = join(root, ".claude", "skills", "321", "SKILL.md");
-  if (!existsSync(routerPath)) return null;
+export function reconcileRouterQuickRef(index, dryRun = false) {
+  const routerPath = fromRoot(ROUTER);
+  const skills = registeredSkills(index);
+  if (!skills || !isFile(routerPath)) return null;
   const content = readFileSync(routerPath, "utf8");
   const m = content.match(BLOCK_RE);
   if (!m) return null;
-  const skillDir = join(root, "AIDOCS", "SKILL");
-  const registeredFlags = new Set();
-  if (existsSync(skillDir)) {
-    for (const file of readdirSync(skillDir)) {
-      if (!/^SKILL_.+\.md$/.test(file)) continue;
-      const fm = readFileSync(join(skillDir, file), "utf8");
-      registeredFlags.add(frontmatterField(fm, "flag") || flagFromFilename(file).flag);
-    }
-  }
-  const blockBody = m[2];
+  const live = new Set(Object.values(skills.dispatch).map((d) => d.flag));
   const dropped = [];
-  const keptLines = [];
-  for (const line of blockBody.split("\n")) {
-    const lm = line.match(/^\/321\s+(-\S+)/);
-    if (!lm) { keptLines.push(line); continue; }
-    if (registeredFlags.has(lm[1])) keptLines.push(line);
-    else dropped.push(lm[1]);
+  const kept = [];
+  for (const line of m[2].split("\n")) {
+    const flag = line.match(/^\/321\s+(-\S+)/)?.[1];
+    if (flag && !live.has(flag)) dropped.push(flag);
+    else kept.push(line);
   }
-  if (dropped.length === 0) return { dropped: [] };
-  const newBlock = keptLines.join("\n");
-  if (!dryRun) {
-    const newContent = content.slice(0, m.index) + m[1] + newBlock + m[3] + content.slice(m.index + m[0].length);
-    writeFileSync(routerPath, newContent, "utf8");
+  if (dropped.length > 0 && !dryRun) {
+    writeFileSync(routerPath, content.slice(0, m.index) + m[1] + kept.join("\n") + m[3] + content.slice(m.index + m[0].length), "utf8");
   }
   return { dropped };
 }

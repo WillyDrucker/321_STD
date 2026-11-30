@@ -1,41 +1,20 @@
-// compareEngine.mjs - the read-only "is there anything to sync" check. Reads local
-// engine.version + operations_applied[] and the fetched upstream's version + MANIFEST.json,
-// then prints the version delta and the names of manifest ops not yet applied. An update
-// check, not an apply preview (that is upgrade --dry-run). Requires a prior fetch-engine,
-// like orphans / merge-status / upgrade. Read-only: exits 0 with the report, 20 on a
-// missing fetch. Backs the `compare` CLI command.
+// compareEngine.mjs - "is there anything to sync", backing the `compare` command: the local and
+// the fetched engine.version, and the manifest ops the journal lacks. An update check, never an
+// apply preview (that is upgrade --dry-run). Read-only, exits 0, or 20 with nothing fetched.
 
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
-import { engineDriftNote } from "./gitDrift.mjs";
-import { installEngineDir } from "./paths.mjs";
-
-function readJSON(path) { return JSON.parse(readFileSync(path, "utf8")); }
+import { engineDriftNote } from "./engineDrift.mjs";
+import { fetchedEngine } from "./fetchEngine.mjs";
 
 export function cmdCompare(index) {
-  // Local commit-state advisory first: it reads only the working tree plus git, needs no
-  // fetched engine, so surface it even on the "forgot to fetch" path before the exit below.
+  // The commit reminder reads only the tree and git, so it prints before a missing fetch exits.
   const driftNote = engineDriftNote(index);
   if (driftNote) console.log(driftNote);
 
-  const source = installEngineDir();
-  if (!existsSync(source)) {
-    console.error(`compare: no fetched engine at ${source}. Run \`fetch-engine\` first.`);
-    process.exit(20);
-  }
-  const sourceIndexPath = join(source, "AIDOCS", "_index.json");
-  if (!existsSync(sourceIndexPath)) {
-    console.error(`compare: fetched engine has no _index.json at ${sourceIndexPath}`);
-    process.exit(20);
-  }
+  const upstream = fetchedEngine("compare");
   const localVersion = index.engine?.version || "(unset)";
-  const upstreamVersion = readJSON(sourceIndexPath).engine?.version || "(unset)";
-
-  const sourceManifestPath = join(source, "AIDOCS", "MANIFEST.json");
-  const upstreamOps = existsSync(sourceManifestPath) ? readJSON(sourceManifestPath).operations || [] : [];
+  const upstreamVersion = upstream.index.engine?.version || "(unset)";
   const applied = new Set(index.engine?.operations_applied || []);
-  const pending = upstreamOps.filter((op) => !applied.has(op.name));
+  const pending = upstream.operations.filter((op) => !applied.has(op.name));
 
   if (localVersion === upstreamVersion) console.log(`compare: local and upstream both ${localVersion}.`);
   else console.log(`compare: local ${localVersion} -> upstream ${upstreamVersion}.`);

@@ -1,13 +1,12 @@
-# legacy-fixture.sh - build the OLD321 legacy project fixture under $PROJ. The shape of a
-# real pre-engine 321 migration: a populated MEMORY / SESSION / BACKLOG with paired
-# EXTENDEDs, a DEV-AUDIT + AUTO-PUSH carrying markers the migrate-restore tests assert on,
-# the legacy *_ARCHIVE auto-prune directories the old engine left behind, an edited
-# canonical auto-memory rule plus a project-only custom rule, a stray .cursor/ + NOTES.md
-# for the discovery sweep, and a package.json so bigsix has something to draft from.
-# Sourced once before the 01-migration case file; the rename to NEW321 + archive lifecycle
-# happens there.
+# legacy-fixture.sh - the OLD321 project a pre-engine 321 install left behind, built at $PROJ
+# and entered: data docs with paired EXTENDEDs, legacy *_ARCHIVE folders, an edited shared rule
+# beside a project-only one, and the stray AI state and package.json the discovery sweep reads.
+# The migrate-legacy lane migrates it in place.
+PROJ="$BASE/proj"
+ENG="$PROJ/AIDOCS/tools/engine.mjs"
+mkdir -p "$PROJ/AIDOCS/ENV" "$PROJ/WDDOCS"
+cd "$PROJ"
 
-# --- Build the legacy OLD321 fixture (pre-bootstrap) ---
 mkdir -p AIDOCS/OLD321_MEMORY_ARCHIVE AIDOCS/OLD321_SESSION_ARCHIVE AIDOCS/OLD321_BACKLOG_ARCHIVE
 printf 'pruned memory history\n' > AIDOCS/OLD321_MEMORY_ARCHIVE/pruned.md
 printf 'pruned session history\n' > AIDOCS/OLD321_SESSION_ARCHIVE/pruned.md

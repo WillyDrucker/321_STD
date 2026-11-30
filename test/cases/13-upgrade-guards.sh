@@ -1,11 +1,6 @@
-# 06-upgrade-guards.sh - the upgrade command's safety perimeter, one isolated project
-# per guard: customizations[] preserves a project-edited body across the copy (T33),
-# --dry-run is read-only (T36), fail-fast on a thrown handler (T37), the
-# reconcile_pending gate + --force override (T42), path containment on
-# file_add_template (T43) and the skill ops (T44), customizations[] deferral on
-# file_delete (T64) and skill_delete (T65), and deferred ops staying out of the
-# journal so the reversal path retries (T74). The APPLY surface lives in
-# 04-upgrade-ops.sh; the AI merge / orphan punch lists in 07-sync-judgment.sh.
+# 13-upgrade-guards.sh - upgrade's safety perimeter, one project per guard: customizations[]
+# kept across the copy and deferred out of the journal, a dry run that writes nothing, the
+# rehearsal that stops a failing op before any write, the reconcile gate, and containment.
 
 echo "=== T33: customizations[] preserves a project-edited canonical skill body across the copy ==="
 CU="$BASE/customize"
@@ -47,16 +42,17 @@ fi
 node "$DRENG" upgrade >/dev/null 2>&1
 [ -f "$DR/AIDOCS/DrProj_TEST.md" ] && pass "a subsequent real upgrade after --dry-run still applies the ops" || fail "real upgrade after --dry-run failed"
 
-echo "=== T37: upgrade aborts before copy + version bump when a handler throws (fail-fast) ==="
+echo "=== T37: upgrade rehearses every op first, so a throwing handler stops it before any write ==="
 FF="$BASE/failfast"
 FFENG="$(mk_proj "$FF" FfProj)"
 FFSRC="$BASE/failfastsrc"
 mk_src "$FFSRC" --version 9.9.99
-# Manifest pairs one valid registry_extend with one automemory_add pointing at a seed
-# file the source does not carry. The seed-missing handler throws, fail-fast aborts.
+# A template write and a registry_extend come first, then an automemory_add whose seed file the
+# source does not carry. The rehearsal catches the throw, so the template is never written.
 cat > "$FFSRC/AIDOCS/MANIFEST.json" <<'EOF'
 {
   "operations": [
+    { "name": "ff_template_first", "type": "file_add_template", "file": "AIDOCS/PROJECTNAME_FF.md", "body": "# FF\n" },
     { "name": "ff_extend_first", "type": "registry_extend", "path": "sizes.ff_first", "value": { "cap": 50, "prune_to": 25 } },
     { "name": "ff_missing_seed", "type": "automemory_add", "file": "feedback_does_not_exist.md" }
   ]
@@ -66,7 +62,9 @@ node "$FFENG" fetch-engine --from "$FFSRC" >/dev/null 2>&1
 FFOUT="$(node "$FFENG" upgrade 2>&1)"; FFCC=$?
 [ "$FFCC" = "20" ] && pass "upgrade exits 20 on a thrown handler" || fail "upgrade did not exit 20 (got $FFCC): $FFOUT"
 echo "$FFOUT" | grep -q "FAIL ff_missing_seed" && pass "upgrade names the failing op" || fail "no FAIL ff_missing_seed in output"
-echo "$FFOUT" | grep -q "aborting before copy step" && pass "upgrade reports the abort reason" || fail "no abort reason in output"
+echo "$FFOUT" | grep -q "nothing changed" && pass "upgrade reports that nothing changed" || fail "no abort reason in output"
+[ ! -f "$FF/AIDOCS/FfProj_FF.md" ] && pass "the op before the failing one wrote nothing (the rehearsal stopped it)" || fail "an earlier op wrote its file despite the failing op"
+[ ! -d "$FF/TEMP/engine-backup-pre-upgrade" ] && pass "no snapshot taken when the rehearsal fails" || fail "a snapshot was taken for an upgrade that never ran"
 [ "$(reg_get "$FF" engine.version)" != "9.9.99" ] && pass "engine.version NOT bumped (abort before version write)" || fail "engine.version was bumped despite a failing op"
 reg_get "$FF" engine.operations_applied | grep -qv '"ff_extend_first"' && pass "operations_applied stays empty (no partial commit on abort)" || fail "operations_applied carries the first op despite the abort"
 
@@ -151,7 +149,7 @@ node "$SEENG_44" fetch-engine --from "$SESRC" >/dev/null 2>&1
 SE3OUT="$(node "$SEENG_44" upgrade 2>&1)"; SE3CC=$?
 [ "$SE3CC" = "20" ] && pass "skill_delete rejects non-SKILL_*.md basename" || fail "skill_delete accepted non-SKILL basename (exit $SE3CC)"
 
-echo "=== T64: file_delete skips a path listed in customizations[] (downstream finding) ==="
+echo "=== T64: file_delete skips a path listed in customizations[] ==="
 # An upstream cleanup op should not blow away a project's local work in a file the
 # customizations[] entry was meant to preserve. The op no-ops with a clear note; user
 # removes the path from customizations[] to apply.
@@ -206,10 +204,8 @@ grep -q 'LOCAL_CUSTOM_BODY_MARKER' "$SDC/AIDOCS/SKILL/SKILL_LEGACY-CUSTOM.md" 2>
 echo "$SDCOUT" | grep -q "deferred (customizations" && pass "upgrade report names the deferral reason (skill_delete + customizations[])" || fail "no customizations deferral note for skill_delete"
 
 echo "=== T74: customization-deferred ops stay out of operations_applied[] so the reversal path actually retries ==="
-# The fix for the Codex finding: previously a customization-skipped op was journaled
-# as applied, so removing the entry from customizations[] and re-running would still
-# see the op in operations_applied[] and skip it as already-done. The deferred flag
-# keeps the op name out of the journal so the re-run finds it in missing[] and applies.
+# A deferred op stays out of the journal, so once its entry leaves customizations[] the
+# re-run finds it missing and applies it, rather than skipping it as already done.
 DEF="$BASE/deferred-journal"
 DEFENG="$(mk_proj "$DEF" DefProj)"
 mkdir -p "$DEF/AIDOCS/tools/staging"

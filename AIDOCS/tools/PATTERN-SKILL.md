@@ -6,7 +6,7 @@ The naming convention is the foundation - filename, flag, and dispatch key stay 
 
 ## Naming convention
 
-A skill has three forms. The body filename carries the domain. The engine `sync` command derives the flag and the dispatch key from it.
+A skill has three forms. The body filename carries the domain. The engine `sync-skills` command derives the flag and the dispatch key from it.
 
 | Form | Pattern | Example |
 |---|---|---|

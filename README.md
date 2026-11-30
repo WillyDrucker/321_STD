@@ -34,7 +34,7 @@ iwr -useb https://raw.githubusercontent.com/WillyDrucker/321_STD/main/install.ps
 curl -fsSL https://raw.githubusercontent.com/WillyDrucker/321_STD/main/install.sh | bash
 ```
 
-Runs in the current directory and names the project after the folder. Override the name with `STD321_NAME` (or `-Name` / `--name`), the location with `STD321_TARGET` (or `-Target` / `--target`), and the tracking mode with `STD321_PRIVACY` (or `-Privacy` / `--privacy`) - `private` (default) tracks the project's own knowledge, `public` gates it local so only the framework ships, and `doctor` checks what git actually tracks against that gate on every run. The script runs `init` + `sync` + `doctor`, runs `git init` on a fresh project, then points you to setup - an assistant runs `INSTALL/setup.md` to finish onboarding (fresh fill or migration).
+Runs in the current directory and names the project after the folder. Override the name with `STD321_NAME` (or `-Name` / `--name`), the location with `STD321_TARGET` (or `-Target` / `--target`), and the tracking mode with `STD321_PRIVACY` (or `-Privacy` / `--privacy`) - `private` (default) tracks the project's own knowledge, `public` gates it local so only the framework ships, and `doctor` checks what git actually tracks against that gate on every run. `--help` (or `-Help`) lists every option. The script runs `init` + `sync-skills` + `doctor`, runs `git init` on a fresh project, then points you to setup - an assistant runs `INSTALL/setup.md` to finish onboarding (fresh fill or migration).
 
 ## The /321 skills
 
@@ -43,6 +43,7 @@ Runs in the current directory and names the project after the folder. Override t
 - **`/321 -UpdateMemory`** - distill durable observations into MEMORY (LIFO plus the Big 6) and manage BACKLOG.
 - **`/321 -Update`** - the daily driver: chain `-UpdateSession` then `-UpdateMemory` in one pass. `-FULL` propagates to both lanes.
 - **`/321 -UpdateSync`** - upgrade the project from `engine.upstream`: engine code, skill bodies, router, and the manifest of structural changes (new files, registry shape additions, canonical content edits). Project-authored content is preserved. Canonical template sections may refresh via manifest ops unless the file is in `customizations[]`. Offline or no-upstream is a clean no-op.
+- **`/321 -UpdateReview`** - send what a project changed in the 321 system (engine files, skill bodies, auto-memory rules, DEV-AUDIT) since its last sync to the upstream checkout's gitignored `REVIEW/` queue, with the session's reasons, so a fix made mid-work reaches the upstream without stopping the work. Text after the flag is kept as a note for the next send. In the upstream checkout, the same flag reads the queue.
 - **`/321 -DevAudit`** - code-standards audit against your project's DEV-AUDIT. `-FULL` audits and refactors.
 - **`/321 -AutoPush`** - release pipeline: capture, commit, and push to the anchored remote, with the project's release steps sourced from AUTO-PUSH.
 - **`/321 -Compact`** - emit a ready-to-paste `/compact` block carrying the session's load-bearing state into the next conversation.
@@ -69,6 +70,7 @@ A short reference for day-to-day use. The full command surface is in [the /321 s
 | `/321 -UpdateSession -FULL` | Rebuild only SESSION from the full conversation. Ignores the watermark. |
 | `/321 -UpdateMemory -FULL` | Rebuild only MEMORY. Re-derives every Big-6 section against current evidence. |
 | `/321 -UpdateSync` | Refresh the engine from `engine.upstream`. Project-authored content is preserved. Canonical sections may update via manifest ops unless the file is in `customizations[]`. |
+| `/321 -UpdateReview` | Send this project's changes to the 321 system to the upstream's review queue. In the upstream checkout, read that queue. |
 | `/321 -DevAudit` | Audit the source against `DEV-AUDIT.md`. `-FULL` audits and refactors. |
 | `/321 -AutoPush` | Capture, commit, and push to the anchored remote. Composes the CHANGELOG at release time. |
 | `/321 -Compact` | Emit a ready-to-paste `/compact` block carrying the session's load-bearing state into the next conversation. |

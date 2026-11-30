@@ -1,18 +1,17 @@
-// mergeStatus.mjs - the merge punch list for customizations[] against the fetched
-// upstream at INSTALL/engine. Classifies each entry as identical / diverged /
-// both_absent / local_absent / upstream_absent. --auto-drop-clean drops only the
-// two no-file-at-risk classes (identical, both_absent). The three judgment classes
-// stay for AI review because dropping would let upgrade restore, delete, or
-// overwrite a file the user has a position on.
+// mergeStatus.mjs - the merge punch list for customizations[] against the fetched upstream,
+// backing the `merge-status` command: identical, diverged, both-absent, local-absent, or
+// upstream-absent. --auto-drop-clean drops the two classes that put no file at risk, and the
+// rest wait for judgment, since dropping one lets upgrade restore, delete, or overwrite a file.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { indexPath, installEngineDir, repoRoot } from "./paths.mjs";
+import { plural } from "./args.mjs";
+import { requireFetchedEngine } from "./fetchEngine.mjs";
+import { indexPath, repoRoot } from "./paths.mjs";
 
-function classify(index) {
+function classify(index, source) {
   const root = repoRoot();
-  const source = installEngineDir();
   const customizations = index.customizations || [];
   const identical = [], diverged = [], bothAbsent = [], localAbsent = [], upstreamAbsent = [];
   for (const rel of customizations) {
@@ -29,20 +28,14 @@ function classify(index) {
   return { identical, diverged, bothAbsent, localAbsent, upstreamAbsent, source, total: customizations.length };
 }
 
-function plural(n, one, many) { return n === 1 ? one : many; }
-
 export function cmdMergeStatus(index, args = []) {
-  const source = installEngineDir();
-  if (!existsSync(source)) {
-    console.error(`merge-status: no fetched engine at ${source}. Run \`fetch-engine\` first.`);
-    process.exit(20);
-  }
+  const source = requireFetchedEngine("merge-status");
   if ((index.customizations || []).length === 0) {
     console.log("merge-status: customizations[] is empty - nothing to merge.");
     return;
   }
 
-  const result = classify(index);
+  const result = classify(index, source);
   const { identical, diverged, bothAbsent, localAbsent, upstreamAbsent, total } = result;
   const autoDrop = args.includes("--auto-drop-clean");
 
@@ -70,11 +63,6 @@ export function cmdMergeStatus(index, args = []) {
 
   if (!autoDrop) return;
 
-  // Mechanical sweep: identical and both_absent drop without AI judgment. Identical
-  // matches upstream verbatim, both_absent leaves no file on either side. The other
-  // three classes (local_absent, upstream_absent, diverged) all require AI judgment
-  // because dropping the customization would let the next upgrade restore or delete
-  // a file the user has a position on, or write over a meaningful local edit.
   const drops = new Set([...identical, ...bothAbsent]);
   if (drops.size === 0) {
     console.log("merge-status --auto-drop-clean: no clean entries to drop (all remaining need AI judgment: diverged, local-absent, or upstream-absent).");

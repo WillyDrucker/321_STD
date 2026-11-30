@@ -1,12 +1,10 @@
-# 01-migration-archive.sh - the migration arc that runs against the shared OLD321 -> NEW321
-# fixture: bootstrap rename, archive lanes (data docs + legacy *_ARCHIVE dirs + auto-memory
-# snapshot + SKILL snapshot + MANIFEST.json), reinstall, restore, the first 1:1 scavenge,
-# and the containment, pre-flight restore, and manifest reads of migrate-archive. Tests
-# T1-T5 mutate $PROJ in order, so they stay in one file - the post-T5 state is the baseline
-# the legacy SKILLS sweep builds on. The isolated migrate-import coverage is the next lane.
+# 02-migrate-legacy.sh - one migration of the shared legacy fixture, end to end: the bootstrap
+# rename, migrate-archive's lanes and pre-flight restore, the reinstall, migrate-restore, the
+# first migrate-import, and migrate-verdict's discovery sweep. The fixture tests run in order,
+# each on the state the last one left, and the --name checks spin a project of their own.
 
 echo "=== T1: init renaming - bootstrap over a foreign-named project skips data scaffolds ==="
-node "$RENG" init "$PROJ" --name NEW321 >/dev/null 2>&1
+mk_proj "$PROJ" NEW321 >/dev/null
 [ ! -f AIDOCS/NEW321_MEMORY.md ] && pass "no NEW321_MEMORY.md laid at bootstrap rename" || fail "NEW321_MEMORY.md was laid at bootstrap (pollution)"
 [ ! -f AIDOCS/NEW321_DEV-AUDIT.md ] && pass "no NEW321_DEV-AUDIT.md laid at bootstrap rename" || fail "NEW321_DEV-AUDIT.md was laid at bootstrap (pollution)"
 [ -f AIDOCS/OLD321_MEMORY.md ] && pass "OLD321_MEMORY.md preserved at bootstrap" || fail "OLD321_MEMORY.md missing after bootstrap"
@@ -17,8 +15,8 @@ grep -q 'CUSTOM_RULE_MARKER' AIDOCS/automemory/feedback_code_comments.md && pass
 [ -f AIDOCS/automemory/feedback_project_custom.md ] && pass "custom-only rule preserved at bootstrap" || fail "custom-only rule lost at bootstrap"
 
 echo "=== T1b: init fresh - empty project DOES get data scaffolds ==="
-mkdir -p "$FRESH"
-node "$RENG" init "$FRESH" --name NEW321 >/dev/null 2>&1
+FRESH="$BASE/fresh"; mkdir -p "$FRESH"
+mk_proj "$FRESH" NEW321 >/dev/null
 [ -f "$FRESH/AIDOCS/NEW321_MEMORY.md" ] && pass "fresh install lays NEW321_MEMORY.md" || fail "fresh install did not lay NEW321_MEMORY.md"
 
 echo "=== T2: migrate-archive sweeps data docs AND legacy *_ARCHIVE dirs ==="
@@ -50,7 +48,7 @@ cat > "$ARCH/NEW321_DEV-AUDIT.md" <<'EOF'
 EOF
 
 echo "=== reinstall (post-archive empty tree) ==="
-node "$RENG" init "$PROJ" --name NEW321 >/dev/null 2>&1
+mk_proj "$PROJ" NEW321 >/dev/null
 [ -f AIDOCS/NEW321_MEMORY.md ] && pass "reinstall lays NEW321_MEMORY.md (renaming=false now)" || fail "reinstall did not lay NEW321_MEMORY.md"
 
 echo "=== T1d: project auto-memory archived for reconcile; reinstall lays canonical fresh ==="
@@ -82,8 +80,7 @@ node "$ENG" migrate-import --from "../../../etc/passwd" --skill updatememory >/d
 
 echo "=== T25: migrate-archive snapshots AIDOCS/SKILL (copy, not move) for in-place customization recovery ==="
 SS_25="$BASE/skillsnap"
-node "$RENG" init "$SS_25" --name SkillSnap >/dev/null 2>&1
-SSENG_25="$SS_25/AIDOCS/tools/engine.mjs"
+SSENG_25="$(mk_proj "$SS_25" SkillSnap)"
 # customize a skill body in place (the legacy pre-data-doc model)
 printf '\nCUSTOM_SKILL_MARKER: project-specific in-place edit.\n' >> "$SS_25/AIDOCS/SKILL/SKILL_AUTO-PUSH.md"
 node "$SSENG_25" migrate-archive --name SkillSnap >/dev/null 2>&1
@@ -94,8 +91,7 @@ grep -q 'CUSTOM_SKILL_MARKER' "$SARCH/SKILL_AUTO-PUSH.md" 2>/dev/null && pass "i
 
 echo "=== T49: migrate-archive sweeps legacy AIDOCS/SKILLS/ (plural) into the archive ==="
 LS="$BASE/legacyskills"
-node "$RENG" init "$LS" --name LsProj >/dev/null 2>&1
-LSENG="$LS/AIDOCS/tools/engine.mjs"
+LSENG="$(mk_proj "$LS" LsProj)"
 # Lay the legacy plural directory the pre-engine 321 shape carried.
 mkdir -p "$LS/AIDOCS/SKILLS"
 printf 'legacy plural skill body\n' > "$LS/AIDOCS/SKILLS/SKILL_LEGACY.md"
@@ -108,7 +104,7 @@ node "$LSENG" migrate-archive --name LsProj >/dev/null 2>&1 && pass "migrate-arc
 
 echo "=== T52: migrate-archive pre-flight auto-restores tracked files deleted in the worktree ==="
 PF="$BASE/preflight"
-node "$RENG" init "$PF" --name PfProj >/dev/null 2>&1
+mk_proj "$PF" PfProj >/dev/null
 # Make it a real git repo so ls-files works
 ( cd "$PF" && git init --quiet && git config user.email t@t.t && git config user.name t && git add -A 2>/dev/null && git commit -q -m initial 2>/dev/null ) >/dev/null 2>&1
 # Delete a tracked, migration-relevant file from the worktree only (still in HEAD)
@@ -126,7 +122,7 @@ echo "$PFOUT" | grep -q "+ AGENTS.md" && pass "pre-flight names the restored fil
 
 echo "=== T53: migrate-archive writes MANIFEST.json; migrate-import --from-archive reads it ==="
 MF="$BASE/manifest"
-node "$RENG" init "$MF" --name MfProj >/dev/null 2>&1
+mk_proj "$MF" MfProj >/dev/null
 # Lay a legacy-named data doc (the WD_ prefix + SESSION_HANDOFF infix) to test classification
 mkdir -p "$MF/AIDOCS"
 cat > "$MF/AIDOCS/WD_OLDPROJ_SESSION_HANDOFF_EXTENDED.md" <<'EOF'
@@ -158,9 +154,38 @@ node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));process
 node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));const s=j.moved.find(m=>m.role==="session_extended"&&m.legacy_naming==="SESSION_HANDOFF");process.exit(s && s.old_prefix==="WD_OLDPROJ" ? 0 : 1)' "$MFMF" && pass "MANIFEST records SESSION_HANDOFF legacy_naming + WD_OLDPROJ prefix" || fail "MANIFEST classifyMove failed on legacy naming"
 # Re-init the relay: migrate-archive carried _index.json into the archive, so init lays a
 # fresh one (and the canonical scaffolds) before migrate-import can run against the registry.
-node "$RENG" init "$MF" --name MfProj >/dev/null 2>&1
+mk_proj "$MF" MfProj >/dev/null
 # migrate-import --from-archive resolves --from from MANIFEST
 MFIOUT="$(node "$MF/AIDOCS/tools/engine.mjs" migrate-import --from-archive "AIDOCS/MfProj_SETUP_ARCHIVE" --skill updatesession --dry-run 2>&1)"
 echo "$MFIOUT" | grep -q "resolved from manifest" && pass "migrate-import --from-archive reports resolution from manifest" || fail "migrate-import did not resolve from manifest (output: $MFIOUT)"
 echo "$MFIOUT" | grep -q "WD_OLDPROJ_SESSION_HANDOFF_EXTENDED" && pass "migrate-import resolved the legacy-named source file via manifest" || fail "migrate-import did not pick the SESSION_HANDOFF file"
 
+echo "=== T6: verdict allows leave on a protected path (ENV), still rejects move on it ==="
+printf '[{"path":"AIDOCS/ENV/keys.md","type":"env","confidence":0.9,"action":"leave"}]\n' > "$BASE/v_leave.json"
+node "$ENG" migrate-verdict --validate "$BASE/v_leave.json" >/dev/null 2>&1 && pass "leave on AIDOCS/ENV accepted" || fail "leave on AIDOCS/ENV wrongly rejected"
+printf '[{"path":"AIDOCS/ENV/keys.md","type":"env","confidence":0.9,"action":"move"}]\n' > "$BASE/v_move.json"
+node "$ENG" migrate-verdict --validate "$BASE/v_move.json" >/dev/null 2>&1 && fail "move on AIDOCS/ENV wrongly accepted" || pass "move on AIDOCS/ENV still rejected (containment holds)"
+
+echo "=== T8: migrate-verdict --suggest drafts stray AI-state, skips protected/source ==="
+SUGG="$PROJ/TEMP/suggest.json"
+node "$ENG" migrate-verdict --suggest --out "$SUGG" >/dev/null 2>&1
+grep -q '"\.cursor"' "$SUGG" && pass "migrate-verdict --suggest flags .cursor (move)" || fail ".cursor not suggested"
+grep -q 'NOTES.md' "$SUGG" && pass "migrate-verdict --suggest flags NOTES.md (copy)" || fail "NOTES.md not suggested"
+grep -q 'AIDOCS/ENV' "$SUGG" && fail "AIDOCS/ENV wrongly suggested" || pass "AIDOCS/ENV not suggested (protected)"
+grep -q 'package.json' "$SUGG" && fail "package.json wrongly suggested" || pass "package.json left unlisted (source/config)"
+node "$ENG" migrate-verdict --validate "$SUGG" >/dev/null 2>&1 && pass "suggested verdict validates clean" || fail "suggested verdict invalid"
+
+echo "=== T8b: migrate-verdict --suggest --out is contained to the project root ==="
+node "$ENG" migrate-verdict --suggest --out "$BASE/escape.json" >/dev/null 2>&1 && fail "out-of-root --out wrongly accepted" || pass "out-of-root --out rejected (containment)"
+[ ! -f "$BASE/escape.json" ] && pass "no draft written outside the root" || fail "escape.json written outside the root"
+
+echo "=== T8c: validate rejects an absolute verdict path on move ==="
+printf '[{"path":"%s/NOTES.md","type":"notes","confidence":0.6,"action":"move"}]\n' "$PROJ" > "$PROJ/TEMP/v_abs.json"
+node "$ENG" migrate-verdict --validate "$PROJ/TEMP/v_abs.json" >/dev/null 2>&1 && fail "absolute verdict path wrongly accepted" || pass "absolute verdict path rejected (must be relative)"
+
+echo "=== T20: --name validation rejects path-bearing names (migrate-archive / migrate-restore / migrate-verdict) ==="
+NV="$BASE/namevalid"
+NVENG="$(mk_proj "$NV" NameValid)"
+node "$NVENG" migrate-archive --name "../evil" >/dev/null 2>&1; RC=$?; [ "$RC" = "5" ] && pass "migrate-archive rejects ../evil (exit 5)" || fail "migrate-archive accepted a path-bearing name (exit $RC)"
+node "$NVENG" migrate-restore --name "a/b" >/dev/null 2>&1; RC=$?; [ "$RC" != "0" ] && pass "migrate-restore rejects a/b (exit $RC)" || fail "migrate-restore accepted a/b"
+printf '[]' > "$NV/TEMP/v.json"; node "$NVENG" migrate-verdict --apply "$NV/TEMP/v.json" --name "x;y" >/dev/null 2>&1; RC=$?; [ "$RC" != "0" ] && pass "migrate-verdict --apply rejects x;y (exit $RC)" || fail "migrate-verdict --apply accepted x;y"

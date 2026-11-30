@@ -1,14 +1,15 @@
-// validate.mjs - schema check for a staging file. Read-only. Confirms every
-// action has a known op, targets a registered file key, names a section, and
-// carries the field its op needs. Shared by the `validate` command and commit's
-// pre-write gate (DEV-AUDIT: fail at gates - a bad action never reaches disk).
+// validate.mjs - the staging file's schema, backing the `validate` command and commit's gate, so
+// a bad action never reaches disk: every action has a known op, a registered file key, a
+// section or an anchor, and the field its op needs. Read-only.
 
 import { flag } from "./args.mjs";
+import { CODE_BOUND_SECTIONS } from "./bigsixDrift.mjs";
 import { slugify } from "./markdown.mjs";
 import { loadStaging, SKILLS } from "./state.mjs";
 
-const OPS = ["lifo_insert", "overwrite_section", "amend_bullet", "drop_bullet", "changelog_insert", "add", "drop", "replace"];
-const MAIN_OPS = ["lifo_insert", "overwrite_section", "amend_bullet", "drop_bullet", "changelog_insert"];   // carry a section - EXTENDED ops carry an anchor
+const OPS = ["lifo_insert", "overwrite_section", "amend_bullet", "amend_text", "confirm_section", "drop_bullet", "changelog_insert", "add", "drop", "replace"];
+const MAIN_OPS = ["lifo_insert", "overwrite_section", "amend_bullet", "amend_text", "confirm_section", "drop_bullet", "changelog_insert"];   // carry a section - EXTENDED ops carry an anchor
+const IN_PLACE_OPS = ["amend_bullet", "amend_text", "confirm_section", "drop_bullet"];   // one spot in a main file
 // Keep a Changelog's section names: the only headings changelog_insert lands under.
 const CHANGELOG_SECTIONS = ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"];
 
@@ -33,8 +34,11 @@ export function validateStaging(index, staging, skill) {
     if (a.op === "overwrite_section" && typeof a.body !== "string") errors.push(`${at}: overwrite_section needs a body string`);
     if (MAIN_OPS.includes(a.op) && a.op !== "changelog_insert" && /\.changelog$/.test(a.file)) errors.push(`${at}: ${a.op} cannot target the changelog - use changelog_insert`);
     if ((a.op === "amend_bullet" || a.op === "drop_bullet") && (typeof a.match !== "string" || !a.match)) errors.push(`${at}: ${a.op} needs a match string (the bullet's opening words or its slug)`);
-    if ((a.op === "amend_bullet" || a.op === "drop_bullet") && /_extended$/.test(a.file)) errors.push(`${at}: ${a.op} works on a main file's bullets - EXTENDED sub-sections take drop / replace by anchor`);
+    if (IN_PLACE_OPS.includes(a.op) && /_extended$/.test(a.file)) errors.push(`${at}: ${a.op} works on a main file - EXTENDED sub-sections take drop / replace by anchor`);
     if (a.op === "amend_bullet" && typeof a.bullet !== "string") errors.push(`${at}: amend_bullet needs a bullet string (the whole rewritten bullet)`);
+    if (a.op === "amend_text" && (typeof a.find !== "string" || !a.find)) errors.push(`${at}: amend_text needs a find string (an exact passage that occurs once in the section)`);
+    if (a.op === "amend_text" && typeof a.with !== "string") errors.push(`${at}: amend_text needs a with string (the replacement, empty to delete the passage)`);
+    if (a.op === "confirm_section" && (a.file !== "updatememory.memory" || !CODE_BOUND_SECTIONS.includes(a.section))) errors.push(`${at}: confirm_section takes updatememory.memory and one of ${CODE_BOUND_SECTIONS.join(" / ")}`);
     if (a.op === "changelog_insert") {
       if (typeof a.bullet !== "string" || !a.bullet) errors.push(`${at}: changelog_insert needs a bullet string`);
       if (!CHANGELOG_SECTIONS.includes(a.section)) errors.push(`${at}: changelog_insert section must be one of ${CHANGELOG_SECTIONS.join(" / ")}`);

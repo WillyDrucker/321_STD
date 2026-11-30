@@ -1,24 +1,18 @@
-# runner.sh - shared globals and pass/fail counter for the 321 regression suite. Sourced
-# by test/fixverify.sh before the per-feature case files. Owns the working tree wipe and
-# the external-memory redirect so a test run is isolated from the real ~/.claude.
+# runner.sh - the suite's globals and its pass and fail count. It wipes the scratch tree and
+# points Claude Code's memory home inside it, so a run never touches the real ~/.claude.
 
 set -u
 
 REAL="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RENG="$REAL/AIDOCS/tools/engine.mjs"
-BASE="$REAL/TEMP/fixverify"
-PROJ="$BASE/proj"
-FRESH="$BASE/fresh"
-ENG="$PROJ/AIDOCS/tools/engine.mjs"
-
-# Redirect Claude Code's external-memory home under the scratch tree, so init's auto-memory
-# seeding lands here (each scratch project gets its own key-derived folder) and never touches
-# the real ~/.claude. Cleared with $BASE at the top of every run.
+BASE="$REAL/TEMP/suite"
 export STD321_MEMORY_HOME="$BASE/home"
+# Every git call in a run, the engine's too, reads files byte for byte as a Linux checkout
+# does, so the line-ending setting of the machine never reaches a test.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
 
 FAILED=0
 pass(){ echo "  PASS: $1"; }
 fail(){ echo "  FAIL: $1"; FAILED=1; }
 
-rm -rf "$BASE"; mkdir -p "$PROJ/AIDOCS/ENV" "$PROJ/WDDOCS"
-cd "$PROJ"
+rm -rf "$BASE"; mkdir -p "$BASE"

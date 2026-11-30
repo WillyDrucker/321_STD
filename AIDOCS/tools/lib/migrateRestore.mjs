@@ -1,14 +1,7 @@
-// migrateRestore.mjs - the deterministic restore lane, the mirror of migrateArchive,
-// backing the `migrate-restore` CLI command. After init relays a clean structure,
-// this layers the project's
-// own content back from AIDOCS/<NAME>_SETUP_ARCHIVE/: user docs (WDDOCS) verbatim, a
-// union-merge of the archived .gitignore so custom ignores are never dropped, the
-// section-shaped docs (DEV-AUDIT specifics, AUTO-PUSH release steps, the BACKLOG
-// Features + Ideas lists) copied verbatim with legacy + rename normalization, and
-// CHANGELOG verbatim. The knowledge files (MEMORY / SESSION / Big-6) are not restored
-// here - they are captured through UpdateSession / UpdateMemory and distilled by the
-// gated -Update reconcile pass instead, and so is the dedup / reformat of the sections
-// this lane copies. ENV is left in place by migrateArchive.
+// migrateRestore.mjs - layers a project's own content back from its setup archive once init has
+// re-laid the structure, backing the `migrate-restore` command: WDDOCS and CHANGELOG verbatim, the
+// archived .gitignore merged in, and the DEV-AUDIT, AUTO-PUSH, and BACKLOG sections it owns. The
+// knowledge files are recaptured by the lanes and distilled by the reconcile pass instead.
 
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -20,11 +13,9 @@ import { normalizeLegacy, normalizeNames } from "./migrateNormalize.mjs";
 import { overwriteSection } from "./mutators.mjs";
 import { repoRoot } from "./paths.mjs";
 
-// The docs whose named section is copied back verbatim. Each names the archive
-// filename suffixes to look for (DEV-STANDARDS is the legacy DEV-AUDIT), the live doc
-// to write, and the section heading to replace. BACKLOG is two specs: Features and
-// Ideas are both user-owned lists, carried whole so the reconcile sweep dedupes real
-// content instead of re-deriving it from nothing.
+// The sections copied back whole, each with the archive suffixes to try (DEV-STANDARDS is the
+// legacy DEV-AUDIT). BACKLOG's Features and Ideas are user-owned lists, carried whole so the
+// reconcile pass dedupes real content rather than re-deriving it.
 const RESTORED_SECTIONS = [
   { archiveSuffixes: ["_DEV-AUDIT.md", "_DEV-STANDARDS.md"], live: "DEV-AUDIT", section: "Project specifics" },
   { archiveSuffixes: ["_AUTO-PUSH.md"], live: "AUTO-PUSH", section: "Project release steps" },
@@ -33,8 +24,8 @@ const RESTORED_SECTIONS = [
 ];
 const OLD_NAME = /_(DEV-AUDIT|DEV-STANDARDS|AUTO-PUSH|BACKLOG)\.md$/;
 
-// Keep every canonical line, append the archived lines the canonical set does not
-// already have (under a header). Returns null when there is nothing new to add.
+// The canonical lines kept, and the archived lines they lack appended under a header, or null
+// when there is nothing new.
 function mergeGitignore(canonical, archived, name) {
   const have = new Set(canonical.split("\n").map((l) => l.trim()));
   const add = archived.split("\n").filter((l) => l.trim() && !have.has(l.trim()));
@@ -42,12 +33,9 @@ function mergeGitignore(canonical, archived, name) {
   return `${canonical.replace(/\n*$/, "")}\n\n# preserved from ${name} (pre-migration)\n${add.join("\n")}\n`;
 }
 
-// Every archived file matching one of the suffixes, best candidate first. Suffixes
-// are tried in order (DEV-AUDIT before the legacy DEV-STANDARDS), and within a suffix
-// a legacy-named file sorts ahead of one already carrying the new name: a bootstrap
-// rename can leave an empty <newname>_ scaffold beside the real <oldname>_ source, and
-// the real one must win. restoreConfigSection walks these and takes the first with a
-// non-placeholder section.
+// The archived files for a section, best first: suffixes in order, and an old-named file ahead
+// of one already carrying the new name, since a bootstrap rename can leave an empty new-name
+// scaffold beside the real source.
 function findArchivedCandidates(aidocs, suffixes, name) {
   if (!existsSync(aidocs)) return [];
   const files = readdirSync(aidocs);
@@ -60,8 +48,7 @@ function findArchivedCandidates(aidocs, suffixes, name) {
   return out;
 }
 
-// Pull a section's body out of archived content, or null when the heading is absent
-// or its body is just a placeholder (the source never filled it - nothing to copy).
+// A section's body, or null when the heading is absent or the body is still a placeholder.
 function extractSection(content, section) {
   const lines = content.replace(/\r\n/g, "\n").split("\n");
   const bounds = findSectionBounds(lines, section);
@@ -70,11 +57,9 @@ function extractSection(content, section) {
   return body && !isPlaceholderBody(body) ? body : null;
 }
 
-// Copy one archived doc's named section into the freshly-laid live doc, verbatim but
-// for legacy + rename normalization. Walks the archive candidates and takes the first
-// whose section has real content, so an empty same-name scaffold never shadows the
-// real legacy-named source. Returns a report string, or null when no candidate had a
-// section to copy (the reconcile pass derives it instead).
+// The first candidate whose section has real content lands in the live doc, normalized for
+// legacy names and a rename. Null when none has one or the live heading is missing, so the
+// reconcile pass derives it.
 function restoreSection(archiveAidocs, root, name, spec) {
   const liveAbs = join(root, "AIDOCS", `${name}_${spec.live}.md`);
   if (!existsSync(liveAbs)) return null;
@@ -85,11 +70,11 @@ function restoreSection(archiveAidocs, root, name, spec) {
     content = normalizeLegacy(content);
     if (oldName && oldName !== name) content = normalizeNames(content, oldName, name);
     const body = extractSection(content, spec.section);
-    if (body === null) continue;   // empty / placeholder section - try the next candidate
+    if (body === null) continue;
     try {
       writeFileSync(liveAbs, overwriteSection(readFileSync(liveAbs, "utf8"), spec.section, body), "utf8");
     } catch {
-      return null;   // the live section heading is missing - leave it for the reconcile pass
+      return null;
     }
     return `${name}_${spec.live}.md ${spec.section} (from ${basename(src)})`;
   }
@@ -119,15 +104,12 @@ export function cmdMigrateRestore(args) {
     else done.push(".gitignore (no new lines)");
   }
 
-  // Section-shaped docs (DEV-AUDIT specifics, AUTO-PUSH release steps, BACKLOG
-  // Features + Ideas), copied verbatim. The -Update reconcile pass dedups / sweeps them.
   for (const spec of RESTORED_SECTIONS) {
     const note = restoreSection(archiveAidocs, root, name, spec);
     if (note) done.push(note);
   }
 
-  // CHANGELOG verbatim (the project's real release history, the sanctioned dated
-  // file). The reconcile pass scrubs its voice to house style.
+  // The project's real release history, voiced to the house style by the reconcile pass.
   const clArchived = join(archive, "CHANGELOG.md");
   if (existsSync(clArchived)) { cpSync(clArchived, join(root, "CHANGELOG.md")); done.push("CHANGELOG (verbatim)"); }
 

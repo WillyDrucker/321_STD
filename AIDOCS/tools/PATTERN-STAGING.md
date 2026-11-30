@@ -23,6 +23,8 @@ Never edit the target file directly. The staging file is the artifact, `commit` 
     { "op": "replace", "file": "<domain>.<key>_extended", "anchor": "<existing-slug>", "heading": "<heading>", "body_md": "<new body>" },
     { "op": "drop", "file": "<domain>.<key>_extended", "anchor": "<existing-slug>" },
     { "op": "amend_bullet", "file": "<domain>.<key>", "section": "<Section>", "match": "<the bullet's opening words, or its slug>", "bullet": "<the whole rewritten bullet>" },
+    { "op": "amend_text", "file": "<domain>.<key>", "section": "<Section>", "find": "<an exact passage that occurs once in the section>", "with": "<the replacement, empty to delete it>" },
+    { "op": "confirm_section", "file": "updatememory.memory", "section": "Stack | Architecture | Environment | Pipeline" },
     { "op": "drop_bullet", "file": "<domain>.<key>", "section": "<Section>", "match": "<the bullet's opening words, or its slug>" },
     { "op": "changelog_insert", "file": "updatesession.changelog", "section": "Added | Changed | Fixed", "bullet": "**Bold lead.** One or two sentences in the voice the file's header states." }
   ]
@@ -51,9 +53,17 @@ Use `drop` / `replace` (by anchor) to edit an existing sub-section. A `[+]` bull
 
 `amend_bullet` rewrites ONE bullet of a main file's section in place (LIFO, Current State, BACKLOG's Features or Ideas), found by `match`: the bullet's opening words verbatim, or a prefix of its slug. Exactly one bullet must match or commit refuses, naming the count. The bullet keeps its seat and its `[+]` marker. It is the fix for a bullet the run proved wrong when the rest of its section still reads true: a re-emitted Current State is the expensive way to change one line, and a newer LIFO bullet over an older wrong one is no fix at all. Amending a `[+]` bullet changes its anchor (the slug of its text), so pair a `drop` of the old anchor and an `add` of the new one on the EXTENDED file, or the orphan check refuses. An amended bullet counts as captured in the watermark and is protected from the prune on landing.
 
+`amend_text` replaces one exact passage inside a section and leaves every other byte alone: the sentence of a Big-6 section a run proved wrong, or the clause of a long bullet. `find` must occur exactly once in the section or commit refuses, naming the count, and `with` may be empty to delete the passage. Copy `find` from the file, never from memory. Changing a `[+]` bullet's text moves its anchor, so the `amend_bullet` pairing rule applies.
+
+`confirm_section` names one code-bound Big-6 section (Stack, Architecture, Environment, Pipeline) that a `-FULL` re-walk found still true, and writes nothing. When every code-bound section is rewritten, amended, or confirmed in one staging, commit lays the Big-6 drift mark, so a true section is never retyped just to lay it. A section still on its placeholder cannot be confirmed.
+
 `drop_bullet` removes one bullet the same way, and commit archives the removed line into the file's `_ARCHIVE/` folder, move not delete, the way the prune does. A `[+]` bullet leaves with a `drop` on its EXTENDED anchor in the same staging, or commit refuses (exit 18). BACKLOG's exit for a shipped or dead item.
 
 `changelog_insert` lands a line under the newest `## [version]` block's `### Added`, `### Changed`, or `### Fixed` (the Keep a Changelog names, a missing section opens before the block's first `###`), newest first. A file with no block yet gets `## [Unreleased]` opened in the placeholder's seat, and the release lane renames it when it dates the block. Only `updatesession.changelog` takes it, and no other op touches that key. The line speaks in the file's own voice (you and your, a bold lead, no version or file names). The release lane dates the block and never rewrites the lines.
+
+## Bullet length
+
+A main-file bullet is one or two sentences. Past about 600 characters, the depth belongs in a `[+]` pair. SESSION, MEMORY, and BACKLOG are read whole on every routine pass, while EXTENDED is read only when an op targets it, so a long bullet costs its tokens on every pass for as long as it lives.
 
 ## Body length (the maximum, not the target)
 
@@ -78,9 +88,11 @@ node AIDOCS/tools/engine.mjs commit --skill updatememory
 
 `commit` runs the validator AND simulates every op first, aborting before any write on failure. So a standalone `validate` is optional. Skip it on a confident draft. Use `validate --skill <name>` only while iterating on a draft you expect to fail. The two-phase commit persists, stamps the watermark, records the run's bullet slugs, and clears staging.
 
+Then it prunes. A lane whose LIFO runs past its `sizes` cap archives its oldest bullets, with their EXTENDED sub-sections, until the LIFO sits at `prune_to`. The cap measures the LIFO section alone, so the Big-6 and Current State grow without crowding history out, and this run's bullets never archive on landing. The archive folder beside the file holds every pruned line.
+
 ## What the watermark gives you
 
-`AIDOCS/tools/state.json` carries `<skill>.last_committed_at` (the timestamp of the last commit) and `<skill>.recent_captured` (a rolling window of the slugs of recent `lifo_insert` bullets, newest first, up to 8 entries). `engine.mjs watermark --skill <name>` prints both on demand, and `context --skill <name>` prints them after the repository's branch, status, and recent subjects, the one read the session lane makes.
+`AIDOCS/tools/state.json` carries `<skill>.last_committed_at` (the timestamp of the last commit) and `<skill>.recent_captured` (a rolling window of the slugs of recent `lifo_insert` bullets, newest first, up to 8 entries, each cut to its opening words). `engine.mjs watermark --skill <name>` prints both on demand, and `context --skill <name>` prints them after the repository's branch, status, and recent subjects, the one read the session lane makes.
 
 Use them this way:
 

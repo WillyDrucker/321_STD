@@ -1,21 +1,7 @@
-// syncBacklogIssue.mjs - mirrors <PROJECT>_BACKLOG.md into a tracker issue.
-//
-// OPT-IN. With no integrations.backlog_issue in _index.json this is a clean no-op, so a
-// project with no tracker workflow never has to think about it. The engine never invents
-// an issue number - a wrong one would publish the backlog into somebody else's thread.
-//
-// TARGETING IS EXPLICIT. `gh` resolves the repo from its working directory, and the engine
-// can be driven at another project with --root, so this runs gh with cwd = repoRoot() and
-// passes --repo when the project declares one. Without that, a --root run from one checkout
-// would edit the issue belonging to the CALLER's repo. That is the "somebody else's thread"
-// failure the opt-in was supposed to prevent.
-//
-// The file is the source of truth and the issue is a copy, so this REGENERATES the body
-// wholesale rather than diffing or appending. LIFO ordering is already the file's shape,
-// so mirroring inherits it and there is no merge logic to drift.
-//
-// Fails SOFT. A missing or unauthenticated gh must never break the commit pipeline that
-// just persisted the real artifact. Warn, exit 0.
+// syncBacklogIssue.mjs - regenerates a tracker issue's body from the BACKLOG file, backing the
+// `sync-backlog` command. Opt-in through integrations.backlog_issue, never a guessed number. gh
+// runs at the project root with its declared --repo, so a --root run never edits the caller's
+// issue, and a missing or signed-out gh warns and exits 0, since the commit already landed.
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

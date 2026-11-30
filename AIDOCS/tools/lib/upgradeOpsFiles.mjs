@@ -1,23 +1,16 @@
-// upgradeOpsFiles.mjs - manifest ops that mutate the project tree: skill_delete and
-// skill_rename (AIDOCS/SKILL bodies), file_add_template and file_delete (any
-// project-relative path), automemory_add (seed + external runtime), section_text_diff
-// (canonical section replace). Every target passes resolveContained or
-// requireSkillBasename, so a hostile or typo'd manifest cannot reach outside the
-// project root. customizations[] defers the destructive ops (deferred=true keeps them
-// out of the journal so the reversal path retries). Contract: upgradeOps.mjs.
+// upgradeOpsFiles.mjs - the manifest ops that change the project tree: skill_delete,
+// skill_rename, file_add_template, file_delete, automemory_add, and section_text_diff. Every
+// target is held to the project root, and a customizations[] path defers a destructive op,
+// which keeps it out of the journal so the run after the opt-out is dropped applies it.
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 
 import { overwriteSection } from "./mutators.mjs";
-import { fromHomeRef, isContained } from "./paths.mjs";
+import { AUTOMEMORY_SEED, autoMemoryRuntime, autoMemorySeed, customizedPaths, isContained } from "./paths.mjs";
 
-// Resolve a manifest-supplied project-relative path against the project root, and
-// reject anything that escapes via `..` or an absolute path. Upstream is trusted in
-// the normal case, but a typo or a hostile manifest cannot be allowed to write
-// outside the project tree. Reuses paths.isContained, which compares on canonical
-// (symlink-resolved) paths so a symlink in the existing prefix cannot redirect the
-// target outside the intended root.
+// A manifest path resolved against the root, refused when it is absolute or escapes through
+// `..` or a link, so a typo or a hostile manifest cannot write outside the project.
 function resolveContained(opName, root, relPath) {
   if (typeof relPath !== "string" || relPath === "") {
     throw new Error(`${opName}: relative path is required (got ${JSON.stringify(relPath)})`);
@@ -32,11 +25,8 @@ function resolveContained(opName, root, relPath) {
   return target;
 }
 
-// Reject anything that is not a bare skill-body basename. op.file (skill_delete) and
-// op.from / op.to (skill_rename) must be `SKILL_<DOMAIN>[-<SUB>].md` with no path
-// separators, so a manifest cannot reach outside AIDOCS/SKILL with `../`. The naming
-// convention is enforced by sync.mjs flagFromFilename downstream, this is the
-// upstream gate.
+// A skill op names a bare SKILL_*.md basename, never a path, so it cannot reach outside
+// AIDOCS/SKILL.
 function requireSkillBasename(opName, field, value) {
   if (!value || value !== basename(value) || !/^SKILL_.+\.md$/.test(value)) {
     throw new Error(`${opName}: "${field}" must be a bare SKILL_*.md basename (got ${JSON.stringify(value)})`);
@@ -46,8 +36,7 @@ function requireSkillBasename(opName, field, value) {
 export function applySkillDelete(op, index, _source, root, dryRun) {
   requireSkillBasename("skill_delete", "file", op.file);
   const relPath = `AIDOCS/SKILL/${op.file}`;
-  const customizations = new Set(index.customizations || []);
-  if (customizations.has(relPath)) {
+  if (customizedPaths(index).has(relPath)) {
     return { applied: false, deferred: true, note: `${op.file} deferred (customizations[]) - remove from customizations[] to apply` };
   }
   const target = join(root, "AIDOCS", "SKILL", op.file);
@@ -57,16 +46,12 @@ export function applySkillDelete(op, index, _source, root, dryRun) {
 }
 
 export function applySkillRename(op, index, _source, root, dryRun) {
-  // skill_rename is delete-old. The new body arrives via the engine-class copy step
-  // (it is present in the source AIDOCS/SKILL/ tree). The op only needs the old name.
-  // customizations[] on the OLD path skips the delete (the user's local edits stay).
-  // The new body still lands via the copy step, so two bodies coexist until the user
-  // removes the customizations[] entry and re-runs -UpdateSync.
+  // The rename deletes the old body, and the copy lands the new one. A customized old body is
+  // kept, so both coexist until the entry is dropped and the sync re-runs.
   requireSkillBasename("skill_rename", "from", op.from);
   requireSkillBasename("skill_rename", "to", op.to);
   const oldRel = `AIDOCS/SKILL/${op.from}`;
-  const customizations = new Set(index.customizations || []);
-  if (customizations.has(oldRel)) {
+  if (customizedPaths(index).has(oldRel)) {
     return { applied: false, deferred: true, note: `${op.from} deferred (customizations[]) - remove from customizations[] to apply (new ${op.to} still arrives via copy)` };
   }
   const oldTarget = join(root, "AIDOCS", "SKILL", op.from);
@@ -78,10 +63,8 @@ export function applySkillRename(op, index, _source, root, dryRun) {
 }
 
 export function applyFileAddTemplate(op, index, _source, root, dryRun) {
-  // The op.file path and op.body both carry the PROJECTNAME placeholder so a single
-  // manifest entry serves every project (e.g. "AIDOCS/PROJECTNAME_BACKLOG_EXTENDED.md"
-  // resolves to the live project name on apply). Containment check runs against the
-  // resolved (post-substitution) path so a `../` cannot be hidden inside PROJECTNAME.
+  // The path and the body carry PROJECTNAME, so one op serves every project, and containment
+  // runs on the substituted path so a `../` cannot hide inside the name.
   const name = index.project_name || "PROJECTNAME";
   const file = (op.file || "").replace(/PROJECTNAME/g, name);
   const target = resolveContained("file_add_template", root, file);
@@ -97,19 +80,10 @@ export function applyFileAddTemplate(op, index, _source, root, dryRun) {
   return { applied: true, note: `wrote ${file}` };
 }
 
-// Remove an engine-class file the source no longer carries. The copy step in
-// upgrade only writes source-present files, so a file removed upstream lingers
-// in the project unless this op fires (the same shape as skill_delete, but for
-// any project-relative path). Containment-checked so a manifest typo cannot
-// reach outside the project root. Idempotent: an already-absent file is a no-op.
+// A file upstream dropped. The copy only writes what the source carries, so a removed file
+// lingers downstream until this op runs. A customized path is the user's, so it defers.
 export function applyFileDelete(op, index, _source, root, dryRun) {
-  // Honor customizations[] - a path the user has deliberately edited may not be ours
-  // to delete. The reversal pattern is documented (user removes the path from
-  // customizations[], then re-runs -UpdateSync). The deferred flag keeps the op out
-  // of operations_applied[] so the re-run actually sees it in missing[] (without
-  // deferred, the skip would journal as applied and the re-run would never retry).
-  const customizations = new Set(index.customizations || []);
-  if (customizations.has(op.file)) {
+  if (customizedPaths(index).has(op.file)) {
     return { applied: false, deferred: true, note: `${op.file} deferred (customizations[]) - remove from customizations[] to apply` };
   }
   const target = resolveContained("file_delete", root, op.file);
@@ -119,23 +93,20 @@ export function applyFileDelete(op, index, _source, root, dryRun) {
 }
 
 export function applyAutoMemoryAdd(op, index, source, root, dryRun) {
-  // op.file is a basename inside the auto-memory dir, not a path. A separator
-  // (or `..`) or an empty value would let a manifest write outside the seed dir, or
-  // reduce to a no-op that silently records as applied. Reject both.
+  // A basename, never a path or an empty value, which would write outside the seed or
+  // journal a no-op as applied.
   if (!op.file || op.file !== basename(op.file)) {
     throw new Error(`automemory_add: "${op.file}" must be a non-empty basename, not a path`);
   }
-  const seedDir = (index.auto_memory?.seed || "./AIDOCS/automemory").replace(/^\.\//, "");
+  const seedDir = autoMemorySeed(index);
   const target = resolveContained("automemory_add", root, join(seedDir, op.file));
-  const sourceFile = join(source, "AIDOCS", "automemory", op.file);
+  const sourceFile = join(source, AUTOMEMORY_SEED, op.file);
   if (!existsSync(sourceFile)) throw new Error(`source seed missing ${op.file}`);
 
-  // Evaluate the seed and the external runtime independently so a previously-written
-  // seed (write-if-missing on init, or a manual add) does not stop the runtime from
-  // catching up. Either target missing means "applied", both present means no-op.
+  // The seed and the runtime are judged apart, so a seed already written never stops the
+  // runtime from catching up.
   const seedMissing = !existsSync(target);
-  const externalRel = index.auto_memory?.path;
-  const externalAbs = externalRel ? fromHomeRef(externalRel) : null;
+  const externalAbs = autoMemoryRuntime(index);
   const externalFile = externalAbs ? join(externalAbs, op.file) : null;
   const externalMissing = externalFile != null && !existsSync(externalFile);
 
@@ -160,18 +131,15 @@ export function applyAutoMemoryAdd(op, index, source, root, dryRun) {
   return { applied: true, note: `seeded automemory/${op.file} (${parts.join(" + ")})` };
 }
 
-// The path and the body carry the PROJECTNAME placeholder, as file_add_template does, so
-// one op reaches every project's own data file (<NAME>_DEV-AUDIT.md). Containment runs on
-// the resolved path, and customizations[] is matched on it too. A missing file or heading
-// defers rather than journals, so the op stays pending until the target exists or the user
-// opts out, and the prior body lands in the pre-upgrade snapshot, which the engine-class
-// snapshot does not cover for a project data file.
+// One canonical section of a project data file replaced, the path carrying PROJECTNAME as
+// file_add_template's does. A missing file or heading defers, so the op waits for its target,
+// and the prior body lands in the pre-upgrade snapshot, which never covers a data file.
 export function applySectionTextDiff(op, index, _source, root, dryRun) {
   const name = index.project_name || "PROJECTNAME";
   const file = (op.file || "").replace(/PROJECTNAME/g, name);
   const target = resolveContained("section_text_diff", root, file);
   if (!existsSync(target)) return { applied: false, deferred: true, note: `${file} absent - the op waits until the file exists (init lays it)` };
-  if ((index.customizations || []).includes(file)) {
+  if (customizedPaths(index).has(file)) {
     return { applied: false, deferred: true, note: `${file} deferred (customizations[]) - section preserved, remove from customizations[] to apply` };
   }
   const content = readFileSync(target, "utf8");

@@ -266,6 +266,26 @@
       "file": "AIDOCS/PROJECTNAME_AUTO-PUSH.md",
       "section": "Step 2: Review and stage",
       "body": "```bash\nnode AIDOCS/tools/engine.mjs doctor\ngit status --short\ngit add -A\ngit status --short\n```\n\n`doctor` runs first because it reads what git actually tracks: a secret-shaped string, or a privacy-gated path that is tracked anyway, exits 20 and the push stops there. `git add -A` honors `.gitignore`, so transient / secret / machine files stay out. Confirm the staged set is what you expect. If anything sensitive appears staged, stop and fix `.gitignore` before committing - never commit around it."
+    },
+    {
+      "name": "delete_lib_sync_renamed_sync_skills",
+      "type": "file_delete",
+      "file": "AIDOCS/tools/lib/sync.mjs"
+    },
+    {
+      "name": "delete_lib_verdict_renamed_migrate_verdict",
+      "type": "file_delete",
+      "file": "AIDOCS/tools/lib/verdict.mjs"
+    },
+    {
+      "name": "delete_lib_prose_renamed_house_voice",
+      "type": "file_delete",
+      "file": "AIDOCS/tools/lib/prose.mjs"
+    },
+    {
+      "name": "delete_lib_git_drift_renamed_engine_drift",
+      "type": "file_delete",
+      "file": "AIDOCS/tools/lib/gitDrift.mjs"
     }
   ]
 }

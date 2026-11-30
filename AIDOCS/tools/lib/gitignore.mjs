@@ -1,22 +1,7 @@
-// gitignore.mjs - the privacy-aware .gitignore generator. One source of truth for
-// what a downstream project tracks, shared by init (lay it), privacy (flip it), and
-// doctor (drift-check it). Three tiers:
-//
-//   A (always tracked) - the engine (AIDOCS/tools), skills (AIDOCS/SKILL), router,
-//     _index.json, INSTALL runbooks, root scaffolding. Never listed here: tracked is
-//     the absence of an ignore. A public repo still ships the engine so the code is
-//     usable - privacy gates the project's own knowledge, not the framework.
-//   B (privacy-gated) - the project's own memory (AIDOCS/<NAME>_*.md), auto-memory,
-//     WDDOCS docs and ENV docs. private tracks them, public keeps them local (the
-//     folder skeletons publish via .gitkeep, the content does not).
-//   C (never tracked) - TEMP, secrets (a credential file in ENV, the code page ENV
-//     doc), staging, script state, the fetched engine, build output, and the
-//     always-local WDDOCS lanes (RELEASES deploy runbooks, SESSION_HANDOFF status).
-//     Ignored in every mode.
-//
-// The 321 template repo's own .gitignore is hand-maintained ("full" mode), not
-// generated here: it ships its memory + auto-memory as the product template, so it
-// tracks Tier B on purpose while hiding WDDOCS. privacy refuses a "full" project.
+// gitignore.mjs - the .gitignore init lays, privacy flips, and doctor checks, in three tiers: the
+// framework (A) is always tracked, the project's own knowledge (B: memory, auto-memory, WDDOCS and
+// ENV docs) is kept local only by the public gate, and scratch, secrets, and machine state (C) are
+// ignored in every mode. The template's own .gitignore ("full") is hand-maintained.
 
 export const PRIVACY_MODES = ["public", "private", "full"];
 
@@ -25,7 +10,7 @@ export const PRIVACY_MODES = ["public", "private", "full"];
 const BLOCK_BEGIN = "# Privacy gate (public) - BEGIN. Managed by `engine.mjs privacy`. Do not edit between the markers.";
 const BLOCK_END = "# Privacy gate - END";
 
-// Tier C + the always-local WDDOCS lanes: ignored in every generated mode.
+// Tier C and the always-local WDDOCS lanes, in every mode.
 const COMMON = `# Scratch / temp
 TEMP/
 *.tmp
@@ -98,8 +83,8 @@ out/
 build/
 `;
 
-// The Tier B ignore block, added only for public. Folder skeletons stay (.gitkeep) so
-// the structure publishes without the content.
+// The tier B gate, public only. Each folder keeps a .gitkeep, so the skeleton publishes without
+// the content.
 const PUBLIC_PATTERNS = `# Project memory + auto-memory + WDDOCS docs + ENV docs stay local. Flip to a private repo with
 # \`node AIDOCS/tools/engine.mjs privacy --set private\` (then \`git add\` what you want tracked).
 AIDOCS/*_MEMORY.md
@@ -135,9 +120,8 @@ export function hasPrivacyBlock(text) {
   return text.includes(BLOCK_BEGIN);
 }
 
-// Remove the public privacy block (between the markers) wherever it sits, leaving
-// every other line - custom ignores, the migrate-restore tail - untouched. Internal:
-// applyPrivacy is the only caller.
+// The public block removed wherever it sits, every other line (custom ignores, the
+// migrate-restore tail) untouched.
 function stripPrivacyBlock(text) {
   const lines = text.split("\n");
   const out = [];
@@ -151,24 +135,21 @@ function stripPrivacyBlock(text) {
   return out.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
-// The full .gitignore body for a fresh lay (init). private / full track Tier B, so they
-// get COMMON alone. public appends the gate block.
+// A fresh .gitignore: the common set, plus the gate for public.
 export function buildGitignore(mode) {
   if (mode === "public") return `${COMMON}\n${publicBlock()}`;
   return COMMON;
 }
 
-// Flip an existing .gitignore to a mode, preserving everything outside the block. Strips
-// any existing public block first, then re-adds it for public. Returns the new text.
+// An existing .gitignore flipped to a mode: the gate stripped, then re-added for public.
 export function applyPrivacy(text, mode) {
   const base = stripPrivacyBlock(text).replace(/\n*$/, "\n");
   if (mode === "public") return `${base}\n${publicBlock()}`;
   return base;
 }
 
-// The glob patterns public hides, for privacy --set to `git rm --cached` so already-
-// tracked Tier B content leaves the index when a project flips public.
-export const TIER_B_TRACKED = [
+// The tier B paths a flip to public untracks, so committed knowledge leaves the index.
+export const TIER_B_PATHS = [
   "AIDOCS/*_MEMORY.md",
   "AIDOCS/*_MEMORY_EXTENDED.md",
   "AIDOCS/*_SESSION.md",

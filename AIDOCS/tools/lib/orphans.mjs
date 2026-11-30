@@ -1,25 +1,18 @@
-// orphans.mjs - sweep for files in the project tree that no longer exist in the
-// fetched upstream. Classes: safe (engine-only paths not imported by the live engine,
-// mechanical drop), live-import (engine-only but still imported locally, held back so a
-// pending rename cannot brick the running engine pre-upgrade), review-skill (custom vs
-// abandoned, AI judges), review-automemory (project rule/profile vs abandoned canonical,
-// AI judges). --auto-drop-safe drops only the safe class.
+// orphans.mjs - the project files the fetched upstream no longer has, backing the `orphans`
+// command: safe (engine-only, nothing imports it), live-import (engine-only and still imported,
+// held so a sweep cannot brick the running engine), review-skill, and review-automemory, the
+// last two the project's to judge. --auto-drop-safe drops the safe class only.
 
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
-import { installEngineDir, repoRoot } from "./paths.mjs";
+import { plural } from "./args.mjs";
+import { requireFetchedEngine } from "./fetchEngine.mjs";
+import { AUTOMEMORY_SEED, autoMemorySeed, customizedPaths, repoRoot } from "./paths.mjs";
 
-// Engine canonical seed path. Hardcoded for the upstream scan because the upstream
-// IS the engine canonical layout, and a project's customized seed path would
-// otherwise redirect the upstream-side scan into a path the upstream never has.
-const CANONICAL_SEED = "AIDOCS/automemory";
-
-// Engine-only paths where no user file lives. AIDOCS/tools/lib enumerates flat
-// (lib/ is one level today, a future subdir would warrant a recurse-or-justify call).
-// AIDOCS/tools at the top level scans only *.md (PATTERN-*, UPDATE-RECONCILE.md),
-// skipping engine.mjs (always present upstream, never an orphan), staging/ (project
-// commit working area), and state.json (machine-local).
+// The engine-only paths, where no user file lives: lib/ (flat) and the reference docs at the
+// top of AIDOCS/tools. engine.mjs always ships, staging/ is the commit's working area, and
+// state.json is machine-local, so none of them is listed.
 function listEngineOnlyFiles(root) {
   const out = new Set();
   const toolsLib = join(root, "AIDOCS", "tools", "lib");
@@ -66,44 +59,34 @@ function listAutoMemoryFiles(root, seedRel) {
   return out;
 }
 
-function classify(index) {
+function classify(index, source) {
   const root = repoRoot();
-  const source = installEngineDir();
-  const customizations = new Set(index.customizations || []);
-  // Project may have a customized seed path (rare). Upstream always uses the canonical.
-  const projectSeed = (index.auto_memory?.seed || `./${CANONICAL_SEED}`).replace(/^\.\//, "");
+  const customizations = customizedPaths(index);
+  // A project may keep its seed elsewhere. Upstream always ships the canonical folder.
+  const projectSeed = autoMemorySeed(index);
 
-  // A project file is an orphan when its key is absent upstream and the path is not
-  // customization-guarded. The key defaults to the rel path, and review-automemory keys on
-  // basename so a project's customized seed path does not cause spurious diffs against
-  // the canonical upstream layout.
+  // An orphan's key is absent upstream and its path is not customized. The rules key on the
+  // basename, so a project that moved its seed still matches upstream's layout.
   const orphansIn = (project, upstreamKeys, keyOf = (rel) => rel) =>
     [...project].filter((rel) => !upstreamKeys.has(keyOf(rel)) && !customizations.has(rel));
 
-  // Split the engine-only orphans by whether the LOCAL engine still imports them. A file
-  // absent upstream but still reached by the live import graph (a camelCase rename whose
-  // new name has not landed yet, before the upgrade copy) is held back from the safe
-  // class: dropping it here, pre-upgrade, would brick the running engine on its next call.
-  // The manifest file_delete ops clean those at the right point, post-copy.
+  // A module the local engine still imports is a rename whose new name has not landed, and
+  // dropping it before the upgrade would brick the engine. The manifest's file_delete ops
+  // remove it in the upgrade that lands its replacement.
   const live = liveImportedEngineFiles(root);
   const engineOrphans = orphansIn(listEngineOnlyFiles(root), listEngineOnlyFiles(source));
   const safe = engineOrphans.filter((rel) => !live.has(rel));
   const liveHeld = engineOrphans.filter((rel) => live.has(rel));
 
   const reviewSkill = orphansIn(listSkillFiles(root), listSkillFiles(source));
-  const upstreamAutoBasenames = new Set([...listAutoMemoryFiles(source, CANONICAL_SEED)].map((rel) => basename(rel)));
+  const upstreamAutoBasenames = new Set([...listAutoMemoryFiles(source, AUTOMEMORY_SEED)].map((rel) => basename(rel)));
   const reviewAuto = orphansIn(listAutoMemoryFiles(root, projectSeed), upstreamAutoBasenames, (rel) => basename(rel));
   return { safe, liveHeld, reviewSkill, reviewAuto, source };
 }
 
-// Build the set of engine module files the LOCAL import graph references, project-relative
-// with forward slashes (the orphan-key format). Walks every .mjs under AIDOCS/tools, reads
-// its relative imports - the from-bearing (`from "./x.mjs"`), the bare side-effect
-// (`import "./x.mjs"`), and the dynamic (`import("./x.mjs")`) forms - and resolves each to
-// a project path. Conservative by design: a file imported by ANY local engine module counts
-// as live, even one engine.mjs does not transitively reach. A false positive only holds a
-// dead file back from the safe class (it waits for a file_delete op), while a false negative
-// would risk the brick, so the scan errs toward over-protecting.
+// Every module any local engine file imports (from, bare, or dynamic), as project-relative
+// keys. Over-protective on purpose: a false positive only holds a dead file for its delete
+// op, while a false negative risks the brick.
 function liveImportedEngineFiles(root) {
   const toolsDir = join(root, "AIDOCS", "tools");
   const live = new Set();
@@ -133,15 +116,8 @@ function liveImportedEngineFiles(root) {
   return live;
 }
 
-function plural(n, one, many) { return n === 1 ? one : many; }
-
 export function cmdOrphans(index, args = []) {
-  const source = installEngineDir();
-  if (!existsSync(source)) {
-    console.error(`orphans: no fetched engine at ${source}. Run \`fetch-engine\` first.`);
-    process.exit(20);
-  }
-  const result = classify(index);
+  const result = classify(index, requireFetchedEngine("orphans"));
   const { safe, liveHeld, reviewSkill, reviewAuto } = result;
   const autoDrop = args.includes("--auto-drop-safe");
   const total = safe.length + liveHeld.length + reviewSkill.length + reviewAuto.length;
@@ -157,7 +133,7 @@ export function cmdOrphans(index, args = []) {
     for (const r of safe) console.log(`    - ${r}`);
   }
   if (liveHeld.length > 0) {
-    console.log(`  live-import (${liveHeld.length}) - engine-only paths absent upstream but STILL imported by the local engine (a rename whose new name lands on the upgrade copy step). Held back from the safe class - dropping them pre-upgrade would brick the running engine. The manifest file_delete ops clean these post-copy. Not dropped:`);
+    console.log(`  live-import (${liveHeld.length}) - engine-only paths absent upstream but STILL imported by the local engine (a rename whose new name lands on the upgrade copy step). Held back from the safe class - dropping them pre-upgrade would brick the running engine. The manifest file_delete ops remove them in the upgrade that lands their replacements. Not dropped:`);
     for (const r of liveHeld) console.log(`    - ${r}`);
   }
   if (reviewSkill.length > 0) {
@@ -165,7 +141,7 @@ export function cmdOrphans(index, args = []) {
     for (const r of reviewSkill) console.log(`    - ${r}`);
   }
   if (reviewAuto.length > 0) {
-    console.log(`  review-automemory (${reviewAuto.length}) - in AIDOCS/automemory/, decide per file. A project_*, user_*, or reference_* file is usually project-owned (keep). A feedback_* not in upstream is either an abandoned canonical (drop) or a project-custom rule (keep). These survive the copy step by absence, so they never need listing in customizations[]. --auto-drop-safe never drops this class:`);
+    console.log(`  review-automemory (${reviewAuto.length}) - in AIDOCS/automemory/, decide per file. A project_*, user_*, or reference_* file is usually project-owned (keep). A feedback_* not in upstream is either an abandoned canonical (drop) or a project-custom rule (keep). Nothing removes them on its own, so they never need listing in customizations[]. --auto-drop-safe never drops this class:`);
     for (const r of reviewAuto) console.log(`    - ${r}`);
   }
 
@@ -187,5 +163,5 @@ export function cmdOrphans(index, args = []) {
   for (const r of safe) console.log(`    - ${r}`);
   const remaining = reviewSkill.length + reviewAuto.length;
   if (remaining > 0) console.log(`orphans --auto-drop-safe: ${remaining} ${plural(remaining, "file", "files")} left for AI judgment (${reviewSkill.length} review-skill, ${reviewAuto.length} review-automemory).`);
-  if (liveHeld.length > 0) console.log(`orphans --auto-drop-safe: ${liveHeld.length} ${plural(liveHeld.length, "file", "files")} held in live-import (still imported by the local engine, cleaned post-upgrade by the manifest ops).`);
+  if (liveHeld.length > 0) console.log(`orphans --auto-drop-safe: ${liveHeld.length} ${plural(liveHeld.length, "file", "files")} held in live-import (still imported by the local engine, removed by the manifest ops in the upgrade that lands their replacements).`);
 }

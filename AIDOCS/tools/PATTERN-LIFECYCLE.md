@@ -8,14 +8,12 @@ Every file in a 321 project falls into one of four classes by lifecycle ownershi
 
 ### 1. Engine (auto-refresh)
 
-The engine-class paths refresh from upstream on every `-UpdateSync`. They hold no project data, so the engine owns them outright. The set is defined in `lib/paths.mjs` as `ENGINE_CLASS`:
+The engine-class paths refresh from upstream on every `-UpdateSync`. They hold no project data, so the engine owns them outright:
 
 - `AIDOCS/tools/` - engine code (the `.mjs` modules and these PATTERN-* references)
-- `AIDOCS/SKILL/` - canonical skill bodies (the 10: `SKILL_UPDATE.md`, `SKILL_UPDATE-SESSION.md`, `SKILL_UPDATE-MEMORY.md`, `SKILL_UPDATE-SYNC.md`, `SKILL_SETUP.md`, `SKILL_DEV-AUDIT.md`, `SKILL_AUTO-PUSH.md`, `SKILL_COMPACT.md`, `SKILL_START-WATCHER.md`, `SKILL_STOP-WATCHER.md`)
-- `AIDOCS/automemory/` - the shared authoring rules, **minus the two project-owned files** (`MEMORY.md`, the rule index, and `user_*.md`, the profile). See `PATTERN-AUTOMEMORY.md` for the ownership table. `syncAutoMemory` extends the copy into the external runtime, which the copy step alone cannot reach.
+- `AIDOCS/SKILL/` - every canonical skill body upstream ships
+- `AIDOCS/automemory/` - the shared authoring rules, refreshed by the auto-memory sync rather than the copy step, so the newer body of each rule wins across upstream, the seed, and the runtime. The rule index (`MEMORY.md`) and the profile (`user_*.md`) stay the project's. See `PATTERN-AUTOMEMORY.md` for the ownership table.
 - `.claude/skills/321/SKILL.md` - the router
-
-**Project-owned files inside an engine-class directory** are listed in `lib/paths.mjs` as `PROJECT_OWNED` and skipped by the copy step. That is the engine's own carve-out, distinct from `customizations[]`, which is the user's. Both appear in the copy report, labelled apart.
 
 `INSTALL/` (the install + setup runbooks) is engine-owned but **not** part of the auto-refresh class. It is written by `init` (at install time) and removed by `graduate` once the project is steady. A routine `-UpdateSync` does not touch it, so a graduated project never re-acquires the onboarding tier.
 
@@ -42,7 +40,7 @@ Auto-memory has two homes: the canonical seed in `AIDOCS/automemory/` (rides in 
 
 `init` records the external path in `_index.json` and seeds the canonical rules into it write-if-missing, so a project's live custom rules survive.
 
-**`upgrade` is what keeps a project's rules current.** The seed is engine-class (class 1 above), so the copy step overwrites the shared rule bodies, and `syncAutoMemory` mirrors them into the runtime and reconciles the rule index. Both homes land in one pass. A rule the project authored itself is promoted from the runtime into the seed, and the two project-owned files (`MEMORY.md`, `user_*.md`) are reconciled and promoted, never overwritten by the copy. **Nothing is ever deleted** except the seed's profile placeholder behind a filled profile. The legacy `automemory_add` manifest op still applies (write-if-missing in both homes) and remains valid for a project on an older engine.
+**`upgrade` is what keeps a project's rules current.** The copy step leaves the seed alone, and the auto-memory sync settles each rule across upstream's shipped body, the seed, and the runtime: the newest body wins in both homes, so a project's newer edit stays, and the rule index is reconciled line by line. A rule the project authored itself is promoted from the runtime into the seed, and the two project-owned files (`MEMORY.md`, `user_*.md`) are reconciled and promoted, never overwritten. **Nothing is ever deleted** except the seed's profile placeholder behind a filled profile. The legacy `automemory_add` manifest op still applies (write-if-missing in both homes) and remains valid for a project on an older engine.
 
 `migrate-archive` snapshots the external memory into the archive at re-install. The reconcile pass merges back the profile, and any genuinely uncovered guidance becomes its own rule file, default drop. The `AGENTS.md` mirror is **opt-in and off by default** (`auto_memory.agents_mirror: true`), because a restated rule drifts. A dangling AGENTS link is reported either way.
 
@@ -71,10 +69,10 @@ User content the engine never authors.
 | `dictionary_rename` | data (registry) | Renames a literal flat key in a dictionary (when the key itself contains a dot). |
 | `dictionary_extend` | data (registry) | Adds a literal flat key to a dictionary if absent (a `files` key, which carries a dot). Never overwrites a present value. |
 | `file_add_template` | data | Creates a new template file with `PROJECTNAME` substitution if absent. Path-contained. |
-| `automemory_add` | auto-memory | **Largely superseded by the force-copy.** Adds a new seed file write-if-missing and mirrors it into the external runtime, also write-if-missing. Retained for older engines and for the rare rule that must not overwrite an existing body. A new canonical rule needs no op. |
+| `automemory_add` | auto-memory | **Largely superseded.** Adds a new seed file write-if-missing and mirrors it into the external runtime, also write-if-missing. Retained for older engines and for the rare rule that must not overwrite an existing body. A new canonical rule needs no op, since the auto-memory sync carries it. |
 | `section_text_diff` | data | Replaces a `## <section>` body in a project file unless the file is in `customizations[]`. Path-contained. |
 
-All file-writing ops resolve their target against `repoRoot()` and reject paths that escape via `..` or absolute form (`paths.isContained`). A typo or hostile manifest cannot write outside the project tree.
+All file-writing ops resolve their target against the project root and reject a path that escapes it through `..` or an absolute form, so a typo or hostile manifest cannot write outside the project tree.
 
 ## Lifecycle map
 
@@ -92,13 +90,14 @@ All file-writing ops resolve their target against `repoRoot()` and reject paths 
 
 The right path depends on the file's class:
 
-- **New skill body** (engine class): drop in `AIDOCS/SKILL/` with the action-first naming (`SKILL_UPDATE-<TARGET>.md`). `sync` registers it for dispatch. Downstream projects pick it up via the copy step on next `-UpdateSync`. No manifest op needed.
+- **New skill body** (engine class): drop in `AIDOCS/SKILL/` with the action-first naming (`SKILL_UPDATE-<TARGET>.md`). `sync-skills` registers it here, and a downstream upgrade copies it in and registers it in the same run. No manifest op needed.
 - **New engine code module** (engine class): drop in `AIDOCS/tools/lib/`. Copy step handles the rest. No manifest op needed.
 - **New PATTERN reference** (engine class, like this file): drop in `AIDOCS/tools/`. Copy step handles it.
-- **New canonical auto-memory rule** (hybrid class): add the file in `AIDOCS/automemory/` and add its pointer line to the seed's `MEMORY.md`. **That is all.** The seed is engine-class, so the copy step lands the file downstream and `syncAutoMemory` mirrors it into the runtime and adds the pointer to each project's index. **No `automemory_add` op is needed** - that op predates the force-copy and is now redundant for any project on this engine. It stays supported for older engines, and for the write-if-missing case where a rule must NOT overwrite an existing body.
+- **New canonical auto-memory rule** (hybrid class): add the file in `AIDOCS/automemory/` and add its pointer line to the seed's `MEMORY.md`. **That is all.** The upgrade's auto-memory sync lands the file in each project's seed and runtime and adds the pointer to each project's index. **No `automemory_add` op is needed.** It stays supported for older engines, and for the write-if-missing case where a rule must NOT overwrite an existing body.
 - **New data template** (data class): add a `file_add_template` op to `MANIFEST.json`. The op carries the file path and body (with `PROJECTNAME` placeholders).
 - **New registry key shape** (data class): add a `registry_extend` op to add the key if absent, or a `dictionary_extend` op when the key itself contains a dot (a `files` key such as `updatesession.changelog`).
-- **Rename or remove existing structure**: use the `skill_rename` / `skill_delete` / `file_delete` / `registry_rename` / `dictionary_rename` op types. `file_delete` covers non-skill engine files (a reference doc folded into a skill body, an obsolete tool module). The journal in `operations_applied[]` records the change so a re-run is a clean no-op.
+- **Rename or remove existing structure**: use the `skill_rename` / `skill_delete` / `file_delete` / `registry_rename` / `dictionary_rename` op types. `file_delete` covers non-skill engine files (a reference doc folded into a skill body, an obsolete tool module). The journal in `operations_applied[]` records the change so a re-run is a clean no-op. A renamed engine module ships the `file_delete` for its old name in the same release.
+- **A retired path stays retired.** A project with an empty journal replays every op, so a path a `file_delete` or `skill_delete` once named is never reused for a new file. The new file would be deleted on that project's next upgrade.
 
 ## Rules
 

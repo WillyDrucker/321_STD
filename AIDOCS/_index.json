@@ -69,7 +69,7 @@
     "backlog_issue": null
   },
   "engine": {
-    "version": "0.1.26",
+    "version": "0.1.27",
     "upstream": "",
     "operations_applied": []
   },
@@ -112,6 +112,11 @@
         "flag": "-UpdateMemory",
         "body": "./AIDOCS/SKILL/SKILL_UPDATE-MEMORY.md",
         "description": "Distill durable observations into MEMORY (LIFO + Big-6 static sections) and manage BACKLOG (Features + Ideas). Auto-invokes -UpdateSession first so SESSION is current. Fills empty Big-6 sections from code + conversation + SESSION. Writes through the staging pipeline. BACKLOG is written ONLY here, never ad-hoc."
+      },
+      "updatereview": {
+        "flag": "-UpdateReview",
+        "body": "./AIDOCS/SKILL/SKILL_UPDATE-REVIEW.md",
+        "description": "Send what this project changed in the 321 system to the upstream's review queue, so a fix made mid-work reaches 321_STD without stopping the work. Lists the engine files, skill bodies, router, auto-memory rules, and DEV-AUDIT / AUTO-PUSH / AGENTS / CLAUDE changes made since the last -UpdateSync or the last send, adds the session's reasons, and writes one report into the 321_STD checkout's gitignored REVIEW/ folder. Text after the flag is kept as a note for the next send. -FULL widens the window to everything that differs. In the 321_STD checkout itself, the same flag reads the queue."
       },
       "updatesession": {
         "flag": "-UpdateSession",

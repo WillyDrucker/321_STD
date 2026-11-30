@@ -48,6 +48,14 @@ export function findSectionBounds(lines, sectionSlug) {
   return { startIdx, endIdx };
 }
 
+// The lines a size cap measures: the LIFO section alone, or the whole file when it has
+// none. FRICTION: a whole-file count let a grown Big-6 take nearly all of prune_to, and one
+// prune archived all but four of a project's observations.
+export function cappedLines(lines) {
+  const lifo = findSectionBounds(lines, "lifo");
+  return lifo ? lifo.endIdx - lifo.startIdx : lines.length;
+}
+
 // Find a `### <heading>` sub-section under `## LIFO` whose heading slugifies to
 // anchor. Returns { startIdx, endIdx } with endIdx exclusive (next ### or ## or
 // the LIFO end), or null.

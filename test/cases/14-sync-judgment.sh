@@ -1,11 +1,6 @@
-# 07-sync-judgment.sh - the read + AI-judgment surface of -UpdateSync: compare reports the
-# version and pending-op delta (T79), merge-status classifies customizations[] entries
-# against the fetched upstream (T67), --auto-drop-clean trims only the mechanically safe
-# classes (T72, T73 five-class safety), and orphans surfaces the target-only classes with
-# --auto-drop-safe handling just the safe one (T75, T76 seed-path regression, T77 the
-# import-aware brick guard). These commands produce the punch lists the AI walks during
-# -UpdateSync. The scripts stay mechanical, the judgment stays with the AI. The apply
-# surface lives in 04-upgrade-ops.sh, the safety perimeter in 06-upgrade-guards.sh.
+# 14-sync-judgment.sh - the punch lists -UpdateSync hands the AI: compare's version and
+# pending-op delta, merge-status's classes and the --auto-drop-clean trim, and orphans' classes
+# with the --auto-drop-safe sweep and its hold on a module the engine still imports.
 
 echo "=== T67: merge-status classifies customizations[] entries against the fetched upstream (AI merge punch list) ==="
 # Three entries cover three representative classes of the five-class taxonomy
@@ -41,12 +36,10 @@ set_custom "$MS"
 EMPTY="$(node "$MSENG" merge-status 2>&1)"
 echo "$EMPTY" | grep -q "nothing to merge" && pass "merge-status no-ops cleanly on empty customizations[]" || fail "merge-status did not report nothing-to-merge"
 
-echo "=== T72: merge-status --auto-drop-clean trims identical only, leaves diverged + upstream-absent for AI judgment (safety: dropping upstream-absent could let upgrade delete a customized file) ==="
-# The mechanical sweep half of -UpdateSync -FULL. Only identical and both-absent
-# drop without AI judgment (file matches upstream verbatim, or no file on either
-# side). Diverged, local-absent, and upstream-absent survive the sweep because
-# dropping the customization there would let the next upgrade restore, delete, or
-# overwrite a file the user has a position on.
+echo "=== T72: merge-status --auto-drop-clean trims identical only, leaving diverged and upstream-absent to the AI ==="
+# The mechanical half of -UpdateSync -FULL: only identical and both-absent drop without the
+# AI. Diverged, local-absent, and upstream-absent stay, since dropping one would let the next
+# upgrade restore, delete, or overwrite a file the user has a position on.
 AD="$BASE/auto-drop"
 ADENG="$(mk_proj "$AD" AdProj)"
 ADSRC="$BASE/auto-drop-src"
@@ -98,11 +91,9 @@ echo "$SCOUT" | grep -q "both-absent" && pass "auto-drop-clean labels the both-a
 [ "$(reg_get "$SC" customizations)" = '["AIDOCS/SKILL/SKILL_DEV-AUDIT.md"]' ] && pass "local-absent customization survived auto-drop-clean (safety: upgrade would restore the file otherwise)" || fail "local-absent class wrongly dropped (customizations[] left as: $(reg_get "$SC" customizations))"
 
 echo "=== T75: orphans surfaces three classes (safe / review-skill / review-automemory) and --auto-drop-safe only drops the safe class ==="
-# The AI-steered cleanup half: read-only by default so the AI walks each class and
-# decides per file. --auto-drop-safe handles the mechanically safe class only
-# (AIDOCS/tools/lib + AIDOCS/tools/*.md - no user files live there). The two review
-# classes always need AI judgment because a project-custom skill or auto-memory rule
-# could be there.
+# Read-only by default, so the AI walks each class. --auto-drop-safe drops the safe class
+# alone (AIDOCS/tools/lib and AIDOCS/tools/*.md, where no user file lives), since a review
+# class may hold a project's own skill or rule.
 ORP="$BASE/orphans"
 ORPENG="$(mk_proj "$ORP" OrpProj)"
 ORPSRC="$BASE/orphans-src"
@@ -153,13 +144,9 @@ node "$CLEANENG" fetch-engine --from "$ORPSRC" >/dev/null 2>&1
 ORPCLEAN="$(node "$CLEANENG" orphans 2>&1)"
 echo "$ORPCLEAN" | grep -q "nothing to clean" && pass "orphans reports nothing-to-clean on a freshly synced project" || fail "no nothing-to-clean message on clean project (output: $ORPCLEAN)"
 
-echo "=== T76: orphans seed-path regression - relocated project seed still compares against canonical upstream by basename ==="
-# Codex caught a bug in the orphan scan: listAutoMemoryFiles used the project's
-# auto_memory.seed for BOTH project and upstream scans. A project with a relocated
-# seed would misclassify every canonical rule as review-automemory (upstream scan
-# would look in the wrong path inside INSTALL/engine and find nothing). The fix
-# hardcodes the canonical seed for the upstream scan and compares basenames so a
-# relocated seed still recognizes canonical rules. T76 verifies the fix end-to-end.
+echo "=== T76: a relocated project seed still compares against the canonical upstream seed by basename ==="
+# The upstream side always reads the canonical seed, and names compare by basename, so a
+# project that moved its seed still sees each canonical rule as canonical.
 SP="$BASE/seed-path"
 SPENG="$(mk_proj "$SP" SpProj)"
 # Relocate the project seed to a non-canonical path. Move the existing rules into it.
@@ -167,7 +154,7 @@ mkdir -p "$SP/AIDOCS/project-rules"
 cp "$SP/AIDOCS/automemory/"feedback_*.md "$SP/AIDOCS/project-rules/" 2>/dev/null
 cp "$SP/AIDOCS/automemory/user_name.md" "$SP/AIDOCS/project-rules/" 2>/dev/null
 # Update the registry to point auto_memory.seed at the relocated path
-node -e 'const f=process.argv[1],fs=require("fs");const j=JSON.parse(fs.readFileSync(f));j.auto_memory.seed="./AIDOCS/project-rules";fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n")' "$SP/AIDOCS/_index.json"
+reg_set "$SP" auto_memory.seed '"./AIDOCS/project-rules"'
 # Plant a project-only rule in the relocated seed (this SHOULD show as review-automemory)
 printf '# Project rule\n' > "$SP/AIDOCS/project-rules/project_relocated_only.md"
 # Fetch upstream (the source has its canonical AIDOCS/automemory layout)
@@ -182,12 +169,9 @@ echo "$SPOUT" | grep -q "user_name.md" && fail "canonical user_name.md misclassi
 echo "$SPOUT" | grep -q "project_relocated_only.md" && pass "project-only rule at relocated seed correctly flagged as review-automemory" || fail "project-only rule not flagged (output: $SPOUT)"
 
 echo "=== T77: orphans holds a still-imported engine module out of the safe class (the camelCase-rename brick guard) ==="
-# Reproduces the 0.1.15 rename hazard: a downstream engine still imports a module under a
-# name absent upstream (kebab fetch-engine.mjs vs camel fetchEngine.mjs). The pre-upgrade
-# sweep must NOT drop a module the running engine imports, or the next engine call dies
-# with ERR_MODULE_NOT_FOUND before upgrade can land the new tree. Here a project-only lib
-# imported by the engine stands in for the not-yet-renamed module (HELD), and a second
-# project-only lib imported by nobody is the genuine dead orphan (DROPPED).
+# A module the running engine still imports but upstream no longer ships, a rename in flight,
+# is HELD, or the next engine call dies before upgrade lands the new tree. A project-only lib
+# nobody imports is the genuine orphan and DROPS.
 GUARD="$BASE/orphan-guard"
 GUARDENG="$(mk_proj "$GUARD" GuardProj)"
 GUARDSRC="$BASE/orphan-guard-src"
@@ -219,9 +203,8 @@ echo "$GDROP" | grep -q "held in live-import" && pass "auto-drop-safe summary re
 node "$GUARDENG" help >/dev/null 2>&1 && pass "engine still loads after the sweep (import-aware guard prevented the brick)" || fail "engine failed to load after auto-drop-safe (brick not prevented)"
 
 echo "=== T79: compare reports the version delta and pending manifest ops (the read-only is-there-anything-to-sync check) ==="
-# H3: answers "do I need to sync" without a hand-rolled manifest diff. Reads local
-# engine.version + operations_applied[] and the fetched upstream version + MANIFEST.json,
-# prints the version line and the names of ops present upstream but not yet applied.
+# Answers "do I need to sync" without a hand-rolled manifest diff: the local version and
+# journal against the fetched upstream's version and MANIFEST.json.
 CMP="$BASE/compare"
 CMPENG="$(mk_proj "$CMP" CmpProj)"
 CMPSRC="$BASE/compare-src"
@@ -242,11 +225,11 @@ echo "$CMPOUT" | grep -q "upstream 9.9.9" && pass "compare prints the local-vs-u
 echo "$CMPOUT" | grep -q "1 operation(s) pending" && pass "compare counts the pending manifest op" || fail "no pending-op count (output: $CMPOUT)"
 echo "$CMPOUT" | grep -q "demo_pending_op (file_delete)" && pass "compare names the pending op with its type" || fail "pending op not named (output: $CMPOUT)"
 # Apply the op: pending drops to 0 but the version still differs -> engine-only refresh
-node -e 'const f=process.argv[1],fs=require("fs");const j=JSON.parse(fs.readFileSync(f));j.engine.operations_applied=["demo_pending_op"];fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n")' "$CMP/AIDOCS/_index.json"
+reg_set "$CMP" engine.operations_applied '["demo_pending_op"]'
 CMPDONE="$(node "$CMPENG" compare 2>&1)"
 echo "$CMPDONE" | grep -q "no structural operations are pending" && pass "compare reports engine-only refresh when ops are applied but version differs" || fail "no engine-only-refresh message (output: $CMPDONE)"
 # Match the version too -> fully up to date
-node -e 'const f=process.argv[1],fs=require("fs");const j=JSON.parse(fs.readFileSync(f));j.engine.version="9.9.9";fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n")' "$CMP/AIDOCS/_index.json"
+set_version "$CMP" 9.9.9
 CMPUTD="$(node "$CMPENG" compare 2>&1)"
 echo "$CMPUTD" | grep -q "up to date" && pass "compare reports up-to-date when version matches and no ops pending" || fail "no up-to-date message (output: $CMPUTD)"
 echo "$CMPUTD" | grep -q "both 9.9.9" && pass "compare prints the matched-version line" || fail "no matched-version line (output: $CMPUTD)"

@@ -1,7 +1,6 @@
-// watermark.mjs - read-only lookup over state.json's per-skill watermark: last_committed_at
-// (the timestamp scope) and recent_captured (a rolling window of the last ~8 lifo_insert
-// slugs across recent commits), so the AI can answer "did I capture this arc?" without
-// re-reading SESSION / MEMORY. The printer is shared with the context command.
+// watermark.mjs - a lane's watermark, backing the `watermark` command: last_committed_at and the
+// recent_captured slugs, so "did I capture this arc?" needs no re-read of SESSION or MEMORY.
+// context prints through the same printer.
 
 import { flag } from "./args.mjs";
 import { loadState, recentCaptured, SKILLS } from "./state.mjs";
@@ -36,6 +35,6 @@ export function printWatermark(state, lanes) {
   }
 }
 
-export function cmdWatermark(_index, args) {
+export function cmdWatermark(args) {
   printWatermark(loadState(), lanesFromArgs("watermark", args));
 }

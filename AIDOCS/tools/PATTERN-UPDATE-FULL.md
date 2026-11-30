@@ -1,6 +1,6 @@
 # The -FULL pass and the exceptions the routine run never meets
 
-**Purpose:** The parts of `-Update`, `-UpdateSession`, and `-UpdateMemory` that a routine run never executes: both lanes' `-FULL` mode, the Setup-driven migration exceptions, the Big-6 blind spot and the guard that closes it, the BACKLOG tracker mirror, and the deferred promotion heuristic. Loaded on demand by a `-FULL` run, a Setup-driven capture, a `[Big-6 drift]` warning, or a project that mirrors its BACKLOG. Never loaded on the routine path, which is the point.
+**Purpose:** The parts of `-Update`, `-UpdateSession`, and `-UpdateMemory` that a routine run never executes: both lanes' `-FULL` mode, the first fill of an empty Big-6 section, the Setup-driven migration exceptions, the Big-6 blind spot and the guard that closes it, the BACKLOG tracker mirror, and the deferred promotion heuristic. Loaded on demand by a `-FULL` run, an empty Big-6 section, a Setup-driven capture, a `[Big-6 drift]` warning, or a project that mirrors its BACKLOG. Never loaded on the routine path, which is the point.
 
 ## -FULL from the chain
 
@@ -13,6 +13,7 @@ Use `-FULL` when the surface has drifted: a long pause, a context switch, an int
 Widens the read past the watermark, but **uses the existing SESSION.md bullets as a starting reference, not a discard.** Most arcs are already captured. Walk the conversation against the existing bullets and look for gaps (an arc that did not land), drift (a bullet whose framing is now stale), and over-cap EXTENDED bodies (a sub-section that grew past the cap).
 
 - Re-derive Current State from current operational reality. The prior snapshot is suspect under `-FULL`.
+- The tree may hold another session's uncommitted, uncaptured work. Its record is that session's transcript in this project's folder under `~/.claude/projects/`, read from the tail for text turns only. A transcript can pass a gigabyte, so read the last few megabytes, never the whole file.
 - Add missing arcs with `lifo_insert` as the lean default would. A main-LIFO bullet that drifted takes `amend_bullet`, one bullet in place. `overwrite_section` rewrites the whole LIFO, so reach for it only when the LIFO has genuinely diverged enough to justify a full rewrite. Otherwise leave drifted bullets alone: the depth content is where `-FULL`'s real value lands.
 - For depth drift (a `### sub-section` body bloated or stale) and over-cap EXTENDED entries, re-derive under cap and `replace` the sub-section by anchor. This is where `replace` belongs, EXTENDED only. A genuinely load-bearing entry marks itself `<!-- LOAD_BEARING -->` and rides the warning forever.
 
@@ -20,7 +21,7 @@ Widens the read past the watermark, but **uses the existing SESSION.md bullets a
 
 Widens the read past the watermark and re-derives populated Big-6 sections, but **uses the existing MEMORY.md bullets and Big-6 prose as a starting reference, not a discard.** Walk the codebase plus the conversation plus SESSION against the existing bullets for the same three things: gaps, drift, and over-cap EXTENDED bodies.
 
-- Re-walk every Big-6 section against current evidence. The lean default only fills placeholders and corrects a sentence the run falsified. `-FULL` may `overwrite_section` a populated section whose prose has drifted.
+- Re-walk every Big-6 section against current evidence. The lean default only fills placeholders and corrects a sentence the run falsified. `-FULL` re-judges each one: `overwrite_section` for prose that drifted, `amend_text` for one wrong passage, and `confirm_section` for a code-bound section that still holds.
 - Add missing LIFO observations with `lifo_insert`. A drifted bullet takes `amend_bullet`. `overwrite_section` on the LIFO only for a genuine divergence.
 - Depth drift and over-cap EXTENDED entries: re-derive under cap and `replace` by anchor, as in the session lane.
 
@@ -30,7 +31,11 @@ Widens the read past the watermark and re-derives populated Big-6 sections, but 
 
 `doctor` catches it. **`[Big-6 drift]` records the dependency-name set that Stack / Architecture / Environment / Pipeline were last written against, and warns when the project's dependency manifest has since added or removed a package, naming them.** Names not versions, so a routine version bump is correctly silent while a swapped framework is loud.
 
-**A `[Big-6 drift]` warning is the trigger to run `-UpdateMemory -FULL`.** Committing all four code-bound Big-6 sections re-stamps the mark and clears the warning. Nothing else does, and nothing else should. So a `-FULL` run stages all four code-bound sections even when a body came back unchanged: an unchanged body is a confirmed body, and the commit is what lays the mark.
+**A `[Big-6 drift]` warning is the trigger to run `-UpdateMemory -FULL`.** Re-judging all four code-bound Big-6 sections in one commit re-stamps the mark and clears the warning. Nothing else does, and nothing else should. So a `-FULL` run covers all four in one staging: a rewritten body by `overwrite_section`, a corrected passage by `amend_text`, and a body that still holds by `confirm_section`, which lays the mark without retyping it.
+
+## Big-6 gap-fill (an empty section)
+
+A fresh project's first fill, or any Big-6 section still on its `(fill in ...)` placeholder. For the two script-readable sections, start from the deterministic draft: `node AIDOCS/tools/engine.mjs bigsix --suggest` prints fact bullets for **Stack** and **Pipeline** straight from package.json (language, runtime, framework, deps, the build, test, and release scripts). Refine that draft into house-voice prose rather than re-deriving the facts. For each remaining placeholder, gather evidence (the manifest, `_index.json`, framework and deploy configs, the top-level layout, the conversation, SESSION) and draft 2-4 lines a cold-start session would use. Stage each as `overwrite_section` on that section. Code and config win for Stack and Pipeline facts, the conversation wins for audience, intent, and lineage. Where evidence is genuinely missing, leave the placeholder.
 
 ## Migration exceptions (Setup-driven capture only, never on a graduated project)
 

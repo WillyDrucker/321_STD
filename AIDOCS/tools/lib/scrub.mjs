@@ -1,16 +1,14 @@
-// scrub.mjs - the house-voice freshness gate. Reuses the prose linter: --check
-// (default) reports banned characters across the authored files, or one --path.
-// --fix rewrites em dashes to " - ". Add --semicolons to also rewrite a clause-
-// joining "; " to " - ", leaving non-joining semicolons flagged. scrub is the
-// sanctioned tool for a voice-only fix to any authored file, SESSION / MEMORY
-// included - it changes voice, not captured content. Migration runs --fix at capture.
+// scrub.mjs - the house-voice gate, backing the `scrub` command: --check (the default) reports
+// over the authored files or one --path, --fix rewrites em dashes, and --semicolons adds the
+// clause joiner. The sanctioned voice-only fix for any authored file, SESSION and MEMORY
+// included, since it changes voice and never the captured content.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
 import { flag } from "./args.mjs";
+import { authoredTargets, fixEmDashes, fixSemicolons, scanBanned } from "./houseVoice.mjs";
 import { fromRoot } from "./paths.mjs";
-import { authoredTargets, fixEmDashes, fixSemicolons, scanBanned } from "./prose.mjs";
 
 export function cmdScrub(index, args) {
   const fix = args.includes("--fix");

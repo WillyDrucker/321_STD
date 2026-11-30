@@ -2,7 +2,7 @@
 
 **Purpose:** Optional sub-section shapes that earn their place under `## Project specifics` in `<PROJECT>_DEV-AUDIT.md`. Loaded on demand when a project's audit notes grow beyond the baseline. Not loaded at session start.
 
-The baseline DEV-AUDIT template ships with the steering block, anchor principles, contracts, sanctioned exceptions, audit dimensions, the docs section, and a `## Project specifics` placeholder. The three patterns below cover the recurring shapes projects add under that placeholder. Each is optional. A project earns the section by having something concrete to say. The file-size ceiling is not one of them: a file that must stay whole is a sanctioned exception with its reason, never a project-wide override.
+The baseline DEV-AUDIT template ships with the steering block, anchor principles, contracts, sanctioned exceptions, audit dimensions, the docs section, and a `## Project specifics` placeholder. The three patterns below cover the recurring shapes projects add under that placeholder. Each is optional. A project earns the section by having something concrete to say. The file-size rule is not one of them: every authored file stays under 300 lines in every project, and no pattern here overrides it.
 
 ## Pattern 1: Change impact map
 

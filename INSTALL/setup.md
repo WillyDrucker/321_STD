@@ -65,7 +65,7 @@ The authoritative lists live in the engine, which needs them to run at any time:
 
 1. **Register + health (A).**
    ```bash
-   node AIDOCS/tools/engine.mjs sync
+   node AIDOCS/tools/engine.mjs sync-skills
    node AIDOCS/tools/engine.mjs doctor
    ```
 2. **Fill the Big 6 (C - script drafts Stack / Pipeline, AI fills the rest).** Run `/321 -UpdateMemory` (read `AIDOCS/SKILL/SKILL_UPDATE-MEMORY.md` and execute). Its gap-fill starts from `bigsix --suggest` (a deterministic draft of the two script-readable sections) and the AI refines that plus fills the four judgment sections from code, conversation, and SESSION through the staging pipeline. That is the judgment step where Setup earns its space.
@@ -82,13 +82,13 @@ The target holds content worth preserving. Land the canonical structure, then la
    Known 321-shape paths - the data docs, `_index.json`, the root docs, the project's `AIDOCS/automemory`, and any legacy `*_ARCHIVE` dirs (the old engine's auto-prune history) - move into `AIDOCS/<PROJECT>_SETUP_ARCHIVE/` (move, never delete - the recovery net). This always runs, so the canonical files and the project's own rules are safe no matter what the sweep finds.
 2. **Discovery sweep (C - script drafts, AI has final say).** The script drafts the candidate verdict from a heuristic scan, then you review and supplement it:
    ```bash
-   node AIDOCS/tools/engine.mjs verdict --suggest
+   node AIDOCS/tools/engine.mjs migrate-verdict --suggest
    ```
    This writes a candidate `TEMP/setup-verdict.json` - secrets / ENV / source left unlisted, clear AI-state moved, gray-zone knowledge docs copied (lossless). Review it: confirm each entry, add anything the scan missed (open a file if unsure), and correct any misclassification. The vocab is fixed - type is one of handoff / design / memory / notes / scratch / env / other, action is one of move / copy / leave. See **Discovery sweep** below for the scan breadth and confidence bands that grade each call. With no AI in the loop, the candidate stands as-is - a lossless capture.
 3. **Apply the verdict (A).**
    ```bash
-   node AIDOCS/tools/engine.mjs verdict --validate TEMP/setup-verdict.json
-   node AIDOCS/tools/engine.mjs verdict --apply TEMP/setup-verdict.json --name <PROJECT>
+   node AIDOCS/tools/engine.mjs migrate-verdict --validate TEMP/setup-verdict.json
+   node AIDOCS/tools/engine.mjs migrate-verdict --apply TEMP/setup-verdict.json --name <PROJECT>
    ```
    Validate first (read-only, rejects unknown vocab before any file moves), then apply - the AI-judged paths move or copy into the same `SETUP_ARCHIVE`, or stay in place.
 4. **Reinstall the canonical structure (A).** Lay fresh scaffolds over the now-empty shape, keeping the engine in place and re-laying the canonical auto-memory. `init` refuses to scaffold over its own source, so the reinstall runs from a fetched engine, not the project's own copy. **Note: `init` runs twice in a migration on purpose - once at install time to lay the engine + the project skeleton, once again here after archiving to relay the data scaffolds against the new structure. That double-init is the design, not a mistake, do not pause between them.**
@@ -102,9 +102,9 @@ The target holds content worth preserving. Land the canonical structure, then la
    ```bash
    node AIDOCS/tools/engine.mjs help
    ```
-   Confirm the Commands list carries `migrate-archive`, `migrate-restore`, `migrate-import`, `verdict`, `state`, `scrub`, and `graduate`. If any is missing, the fetched engine was stale - STOP, re-fetch a current engine (`fetch-engine` defaults from the registry, or re-run install), re-run the `init` above, then re-verify before continuing.
+   Confirm the help names `migrate-archive`, `migrate-restore`, `migrate-import`, `migrate-verdict`, `state`, `scrub`, and `graduate`. If any is missing, the fetched engine was stale - STOP, re-fetch a current engine (`fetch-engine` defaults from the registry, or re-run install), re-run the `init` above, then re-verify before continuing.
 
-   **Legacy custom skill names (B - AI judgement, optional).** Project-custom bodies (any `SKILL_*.md` outside the canonical inventory, which `AIDOCS/tools/PATTERN-SKILL.md` lists) survived the reinstall in `AIDOCS/SKILL/`. The naming convention is action-first (`SKILL_UPDATE-SCRAPER.md`, flag `-UpdateScraper`). If a custom body uses the older target-first shape - filename ending in `-UPDATE.md` / `-BACKUP.md` / `-RESTORE.md` with the verb second, or a frontmatter `flag:` styled `-<Target>Update` - surface the candidate rename before capture (`SKILL_SCRAPER-UPDATE.md` -> `SKILL_UPDATE-SCRAPER.md`, flag `-ScraperUpdate` -> `-UpdateScraper`, key `scraperupdate` -> `updatescraper`). The user approves or modifies. On approval, rename the body (filesystem rename plus the frontmatter `name:` field) and run `node AIDOCS/tools/engine.mjs sync` so dispatch picks up the new key. With no legacy customs present (the common case), this finishes silently.
+   **Legacy custom skill names (B - AI judgement, optional).** Project-custom bodies (any `SKILL_*.md` outside the canonical inventory, which `AIDOCS/tools/PATTERN-SKILL.md` lists) survived the reinstall in `AIDOCS/SKILL/`. The naming convention is action-first (`SKILL_UPDATE-SCRAPER.md`, flag `-UpdateScraper`). If a custom body uses the older target-first shape - filename ending in `-UPDATE.md` / `-BACKUP.md` / `-RESTORE.md` with the verb second, or a frontmatter `flag:` styled `-<Target>Update` - surface the candidate rename before capture (`SKILL_SCRAPER-UPDATE.md` -> `SKILL_UPDATE-SCRAPER.md`, flag `-ScraperUpdate` -> `-UpdateScraper`, key `scraperupdate` -> `updatescraper`). The user approves or modifies. On approval, rename the body (filesystem rename plus the frontmatter `name:` field) and run `node AIDOCS/tools/engine.mjs sync-skills` so dispatch picks up the new key. With no legacy customs present (the common case), this finishes silently.
 5. **Restore the project's own content (A - deterministic).**
    ```bash
    node AIDOCS/tools/engine.mjs migrate-restore --name <PROJECT>
@@ -170,7 +170,7 @@ Step 2 of the migration path is where Setup's judgement lives, on top of the det
 ## Rules
 
 - **Confirm privacy before the first commit.** `init` defaults to `private` (tracks the project's MEMORY / SESSION / BACKLOG, auto-memory, and WDDOCS docs) and prints the mode it used. If this is a public repo, run `node AIDOCS/tools/engine.mjs privacy --set public` before any capture commit, so the project's own knowledge is gated local and only the framework ships. `doctor` then checks what git actually tracks against that gate on every run. An AI-agent install that ran `init` without a privacy choice should ask the user once, here, before committing.
-- **The archive is the recovery net**, kept until the user deletes it. Existing archived data is never overwritten - both archiving lanes (`migrate-archive` and `verdict`) keep the first copy, and `init` never writes into archive folders. Pruned history (`*_ARCHIVE.md`) and content from a prior migration survive a re-run intact.
+- **The archive is the recovery net**, kept until the user deletes it. Existing archived data is never overwritten - both archiving lanes (`migrate-archive` and `migrate-verdict`) keep the first copy, and `init` never writes into archive folders. Pruned history (`*_ARCHIVE.md`) and content from a prior migration survive a re-run intact.
 - **The steps above are the rules.** Mode auto-detects, the capture is two-part and goes through validate then commit, two lanes feed one archive, migration captures and never distills, and the install log is the mechanical record. Each is stated once, where it runs.
 
 ## Deferred (land when their engine does)

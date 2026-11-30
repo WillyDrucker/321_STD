@@ -1,11 +1,9 @@
-// mutators.mjs - pure section mutations for the memory / session / backlog files.
-// Each takes file content plus the op's fields and returns new content. No I/O:
-// commit simulates every op in memory first, then writes (DEV-AUDIT: pure
-// functions, I/O at boundaries). Four ops cover both skills - lifoInsert (LIFO
-// lists and BACKLOG, newest on top), overwriteSection (Current State and the
-// Big-6 static sections), and amendBullet / dropBullet (one bullet, in place).
+// mutators.mjs - pure section mutations for the memory / session / backlog files. Each
+// takes file content plus the op's fields and returns new content, with no I/O, so commit
+// simulates every op before it writes. lifoInsert prepends, overwriteSection replaces a
+// body, and amendBullet / dropBullet / amendText / confirmSection touch one exact spot.
 
-import { slugify } from "./markdown.mjs";
+import { isPlaceholderBody, slugify } from "./markdown.mjs";
 
 // Locate a "## <heading>" section. Returns the heading line index and the index
 // of the first line after its body (the next "## " heading or "---" divider, or
@@ -83,12 +81,40 @@ export function dropBullet(content, heading, match) {
   return { content: lines.join("\n"), removed };
 }
 
-// Overwrite Current State. OVERWRITE MEANS OVERWRITE - the outgoing snapshot is
-// discarded, never demoted into LIFO. Current State is operational reality, replaced
-// each pass. A state snapshot is not an event. When a fact genuinely BECAME one, the
-// skill emits it as a lifo_insert by judgment. history: an engine that demoted the
-// snapshot turned every fact that was ever true into a claim the file made forever
-// (SESSION asserted a dead stack through an entire framework migration).
+// Rewrite one exact passage inside a section, the rest byte for byte: a Big-6 sentence a
+// run proved wrong, or a clause of a long bullet, with nothing retyped. `find` must occur
+// exactly once in the section, so the edit can never land on the wrong text.
+export function amendText(content, heading, find, replacement) {
+  const lines = content.split("\n");
+  const sec = sectionLines(lines, heading);
+  if (!sec) throw new Error(`section "## ${heading}" not found`);
+  const body = lines.slice(sec.head + 1, sec.end).join("\n");
+  const hits = body.split(find).length - 1;
+  if (hits !== 1) {
+    const shown = find.length > 60 ? `${find.slice(0, 57)}...` : find;
+    throw new Error(`"${shown}" ${hits === 0 ? "matched no text" : `matched ${hits} times`} in "## ${heading}"`);
+  }
+  const next = body.replace(find, () => replacement);
+  return [...lines.slice(0, sec.head + 1), ...next.split("\n"), ...lines.slice(sec.end)].join("\n");
+}
+
+// Leave a section exactly as it is, after checking it exists and is filled: a -FULL
+// re-walk that found a code-bound Big-6 section still true confirms it, which counts
+// toward the drift mark without retyping the body. A placeholder cannot be confirmed.
+export function confirmSection(content, heading) {
+  const lines = content.split("\n");
+  const sec = sectionLines(lines, heading);
+  if (!sec) throw new Error(`section "## ${heading}" not found`);
+  if (isPlaceholderBody(lines.slice(sec.head + 1, sec.end).join("\n").trim())) {
+    throw new Error(`"## ${heading}" is still a placeholder - fill it with overwrite_section`);
+  }
+  return content;
+}
+
+// Overwrite Current State. The outgoing snapshot is DISCARDED, never demoted into LIFO:
+// state is replaced each pass, and a fact that became an event is a lifo_insert by
+// judgment. FRICTION: an engine that demoted the snapshot made SESSION assert a dead
+// stack through an entire framework migration.
 export function overwriteCurrentState(content, body) {
   return overwriteSection(content, "Current State", body);
 }

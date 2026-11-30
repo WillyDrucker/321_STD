@@ -8,6 +8,7 @@
 - [Lean docs](feedback_lean_docs.md) - detail cascades one tier down. AGENTS.md owns the read order. A rule lives in exactly one tier.
 - [No subagents for review](feedback_no_subagents_for_review.md) - review stays with the lead. A cross-model bridge is NOT a subagent and is encouraged. Fan-out workflows only when the user asks.
 - [No background processes](feedback_no_background_processes.md) - everything runs foreground in the main lane. Never background on your own initiative.
+- [Start parallel first](feedback_start_parallel_first.md) - when the user asks for a run in parallel, launch it before the serial work, not after it.
 - [TEMP folder usage](feedback_temp_folder_usage.md) - scratch goes in TEMP/ when writes are authorized. Never creates it during read-only work.
 - [Loop arming](feedback_loop_arming.md) - unattended runs go through /loop. Arm as the terminal action and emit nothing after it.
 - [AIDOCS update cadence](feedback_aidocs_update_cadence.md) - SESSION, MEMORY, BACKLOG, and CHANGELOG are written only by a /321 -Update or -AutoPush pass, never ad hoc. WDDOCS move with the work.
@@ -19,7 +20,10 @@
 - [Docs and code independent](feedback_docs_code_independent.md) - design and reference docs never name code, and code never names them. Either side changes alone.
 - [No auto-compact notes](feedback_no_autocompact_notes.md) - never mention the compaction point or plan around it. Memory writes batch to the session end.
 - [Research a challenged theory](feedback_research_challenged_theory.md) - when the user says a theory sounds wrong, research the documented behaviour first and take the cheapest direct read.
+- [Check shipped usage](feedback_check_shipped_usage.md) - grep how the code uses a token or a rule before applying it by name. When the label and the practice disagree, the practice wins and the doc gets fixed.
 - [Version numbers are not gates](feedback_version_numbers_not_gates.md) - a version labels what shipped. A decided change lands in the open version now.
 - [No hashing](feedback_no_hashing.md) - no recorded checksums or fingerprints anywhere. Git, the pinned source, or a direct byte comparison carry identity.
 - [Long scripts via Write tool](reference_long_scripts_via_write_tool.md) - patch scripts go through Write into the scratchpad, assert their anchor count, and keep each file's line ending.
+- [Bash cwd drift](reference_bash_cwd_drift.md) - a cd that lands in any working directory sticks for every later call. Name absolute paths, or prefix with a cd to the repo root.
+- [Codex bridge](reference_codex_bridge.md) - shared working tree, so isolate or go sequential. A long audit lands a file, an abort is never re-issued, two empty replies mean out of tokens, a long-lived session drains the budget.
 - [User profile](user_name.md) - one-line summary (role, scope, working style). Rename file on use.

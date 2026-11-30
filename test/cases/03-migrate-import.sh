@@ -1,12 +1,10 @@
-# 01-migration-import.sh - the isolated migrate-import coverage: the --audit fuzzy match,
-# the honest no-op on an empty placeholder EXTENDED, the DEV-STANDARDS hyphen form in
-# classifyMove, and the sub-label H3 fold. Each test lays its own scratch project, so the
-# lane depends on nothing the archive lane left behind. Sourced after 01-migration-archive.
+# 03-migrate-import.sh - migrate-import on scratch projects of its own: the --audit fuzzy match,
+# the no-op on an empty placeholder EXTENDED, the DEV-STANDARDS hyphen form, and the fold of
+# sub-label H3s under their H2.
 
 echo "=== T50: migrate-import --audit surfaces fuzzy candidates for entries not found verbatim ==="
 FZ="$BASE/fuzzy"
-node "$RENG" init "$FZ" --name FzProj >/dev/null 2>&1
-FZENG="$FZ/AIDOCS/tools/engine.mjs"
+FZENG="$(mk_proj "$FZ" FzProj)"
 mkdir -p "$FZ/AIDOCS/FzProj_SETUP_ARCHIVE/AIDOCS"
 # Archived EXTENDED carries four entries: one trimmed in distillation (fuzzy candidate),
 # one merged into Big-6 (no candidate), one deliberately dropped (no candidate), one
@@ -61,13 +59,10 @@ echo "$FZOUT" | grep -q "possible match: 16-architectural-patterns" && pass "fuz
 echo "$FZOUT" | grep -q "Old session entry that was deliberately dropped" && pass "deliberately dropped entry still appears in the not-found list" || fail "deliberately dropped entry missing from not-found list"
 
 echo "=== T80: migrate-import no-ops on an empty placeholder EXTENDED instead of manufacturing a phantom entry ==="
-# H4: a pre-321 project's archived EXTENDED is an empty scaffold (H1 + Purpose + empty
-# ## LIFO + "(no entries yet)"). The blob fallback used to invent a phantom entry from the
-# H1/Purpose, which --audit reported as "1 not found" on every fresh-existing migration.
-# Now both import and --audit recognize the scaffold and no-op honestly.
-PH="$BASE/placeholder"
-node "$RENG" init "$PH" --name PhProj >/dev/null 2>&1
-PHENG="$PH/AIDOCS/tools/engine.mjs"
+# A pre-321 project's archived EXTENDED is an empty scaffold (H1, Purpose, an empty ## LIFO,
+# and "(no entries yet)"), which import and --audit both read as nothing to carry.
+PH="$BASE/placeholder-extended"
+PHENG="$(mk_proj "$PH" PhProj)"
 mkdir -p "$PH/AIDOCS/PhProj_SETUP_ARCHIVE/AIDOCS"
 # An empty-placeholder EXTENDED scaffold, the exact shape init lays.
 cat > "$PH/AIDOCS/PhProj_SETUP_ARCHIVE/AIDOCS/PhProj_SESSION_EXTENDED.md" <<'EOF'
@@ -117,9 +112,9 @@ EOF
 PHPAREN="$(node "$PHENG" migrate-import --from "AIDOCS/PhProj_SETUP_ARCHIVE/AIDOCS/PhProj_PAREN.md" --skill updatesession 2>&1)"
 echo "$PHPAREN" | grep -q "nothing to import" && fail "a real parenthetical-only doc was wrongly dropped as an empty placeholder" || pass "a non-placeholder parenthetical line imports (not misread as scaffold)"
 
-echo "=== T55: classifyMove recognizes DEV-STANDARDS hyphen form (R3) ==="
+echo "=== T55: classifyMove recognizes the DEV-STANDARDS hyphen form ==="
 DS="$BASE/devstd"
-node "$RENG" init "$DS" --name DsProj >/dev/null 2>&1
+mk_proj "$DS" DsProj >/dev/null
 # Lay the pre-engine 321 canonical hyphen form (DEV-STANDARDS, distinct from the newer DEV-AUDIT and the older underscore DEV_STANDARDS)
 cat > "$DS/AIDOCS/DsProj_DEV-STANDARDS.md" <<'EOF'
 # DsProj Dev Standards (legacy hyphen form)
@@ -130,9 +125,9 @@ node "$DS/AIDOCS/tools/engine.mjs" migrate-archive --name DsProj >/dev/null 2>&1
 DSMF="$DS/AIDOCS/DsProj_SETUP_ARCHIVE/MANIFEST.json"
 node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));const e=j.moved.find(m=>m.path.endsWith("DsProj_DEV-STANDARDS.md"));process.exit(e && e.role==="dev_standards" && e.legacy_naming==="DEV-STANDARDS" ? 0 : 1)' "$DSMF" && pass "MANIFEST classifies DEV-STANDARDS hyphen form as role: dev_standards (not 'other')" || fail "DEV-STANDARDS hyphen form classified incorrectly"
 
-echo "=== T56: migrate-import folds non-unique sub-label H3s under H2 parents (D1/R2) ==="
+echo "=== T56: migrate-import folds non-unique sub-label H3s under their H2 parents ==="
 NFOLD="$BASE/nestedfold"
-node "$RENG" init "$NFOLD" --name NfProj >/dev/null 2>&1
+mk_proj "$NFOLD" NfProj >/dev/null
 mkdir -p "$NFOLD/AIDOCS/NfProj_SETUP_ARCHIVE/AIDOCS"
 cat > "$NFOLD/AIDOCS/NfProj_SETUP_ARCHIVE/AIDOCS/NfProj_SESSION_EXTENDED.md" <<'EOF'
 # NfProj SESSION (depth)

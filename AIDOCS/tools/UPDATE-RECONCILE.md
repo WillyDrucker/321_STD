@@ -132,11 +132,10 @@ Runs only after reconciliation verifies - the gate is cleared and doctor's error
 
 ```bash
 node AIDOCS/tools/engine.mjs graduate
-node AIDOCS/tools/engine.mjs sync
 node AIDOCS/tools/engine.mjs doctor
 ```
 
-`graduate` deregisters `-Setup` (drops its body and dispatch entry), removes `INSTALL/`, and marks the project `graduated` so a later `-UpdateSync` does not re-add `-Setup`. It refuses while `reconcile_pending` is set, so a project never loses its onboarding tier before it has distilled. `sync` rebuilds dispatch without `-Setup`, and `doctor` confirms the steady surface is clean. The onboarding lib modules `init` laid stay in place, unused once `INSTALL/` and `-Setup` are gone - no skill invokes them after graduation (the `--root` model carries no engine carve).
+`graduate` deregisters `-Setup` (drops its body and rebuilds the dispatch from the bodies left on disk), prunes its router quick-ref line, removes `INSTALL/`, and marks the project `graduated` so a later `-UpdateSync` does not re-add `-Setup`. It refuses while `reconcile_pending` is set, so a project never loses its onboarding tier before it has distilled. `doctor` confirms the steady surface is clean. The onboarding lib modules `init` laid stay in place, unused once `INSTALL/` and `-Setup` are gone - no skill invokes them after graduation (the `--root` model carries no engine carve).
 
 **Confirm the router quick-ref.** `graduate` itself reconciles the router prose (it drops any quick-ref line whose flag has no matching `SKILL_*.md` body, so the deregistered `-Setup` is removed in the same pass). Confirm visually that `.claude/skills/321/SKILL.md` shows no `-Setup` line and every registered skill is listed. If something looks off, the reconciler is idempotent - re-run it via the next upgrade (or hand-edit the router).
 

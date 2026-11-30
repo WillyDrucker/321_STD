@@ -5,7 +5,7 @@ metadata:
   type: feedback
 ---
 
-The source-file size target (DEV-AUDIT's anchor, around 300 lines) and the scan's over-target findings are informational. They are never a reason to stop, split, or trim mid-task.
+The file-size rule (DEV-AUDIT's anchor: every authored file under 300 lines) and the scan's over-target findings are informational during a change. They are never a reason to stop, split, or trim mid-task. The audit is where the line holds.
 
 **Why:** the user's ruling when a pass reported the known over-target files: being over target should not hold the work back, and a helper that slows a change to enforce it is the wrong helper.
 

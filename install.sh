@@ -1,38 +1,39 @@
 #!/usr/bin/env bash
-# 321 installer for macOS / Linux / Git Bash.
-#
-# Lays the 321 skeleton into a target project: init -> register -> doctor -> git init.
-# Run it from a clone of the 321 repo (the engine ships in the repo), or pipe the
-# published one-liner, which clones the repo into a temp dir first.
-#
-#   Local (you have the repo):
-#     ./install.sh --target ../my-project --name MyProject
-#   Remote (one line):
-#     curl -fsSL <raw-install-url> | bash -s -- --target . --name MyProject
-#
-# Options / env (all optional):
-#   --target DIR  / STD321_TARGET   where to install. Default: current directory.
-#   --name NAME   / STD321_NAME     project name (letter or digit, then letters / digits / _ / -).
-#                                   Default: target directory basename.
-#   --repo URL    / STD321_REPO     engine repo to clone when no local engine is found.
-#   --privacy M   / STD321_PRIVACY  tracking mode: private (default - tracks the project's
-#                                   memory / auto-memory / WDDOCS) or public (gates them
-#                                   local, the engine is tracked either way).
+# install.sh - lays the 321 skeleton into a project on macOS, Linux, or Git Bash: init, register,
+# doctor, and git init. It runs from a clone of the 321 repo, or piped from the one-liner, which
+# clones the repo to a temp folder first. --help prints the options.
 
 set -eu
+
+usage() {
+  cat <<'EOF'
+Usage:
+  ./install.sh --target ../my-project --name MyProject     (from a clone of the 321 repo)
+  curl -fsSL <raw-install-url> | bash -s -- --target . --name MyProject
+
+Options, each also read from its environment variable:
+  --target DIR   STD321_TARGET   where to install. Default: the current directory.
+  --name NAME    STD321_NAME     the project name: a letter or digit, then letters, digits, _ or -.
+                                 Default: the target folder's name.
+  --repo URL     STD321_REPO     the engine repo cloned when no local engine is found.
+  --privacy M    STD321_PRIVACY  private (the default) tracks the project's memory, auto-memory,
+                                 and WDDOCS. public keeps them local. The engine is tracked either way.
+EOF
+}
 
 NAME="${STD321_NAME:-}"
 TARGET="${STD321_TARGET:-.}"
 REPO="${STD321_REPO:-https://github.com/WillyDrucker/321_STD.git}"
 PRIVACY="${STD321_PRIVACY:-}"
 
-require_value() { if [ -z "${2:-}" ] || [ "${2#--}" != "$2" ]; then echo "Missing value for $1" >&2; exit 1; fi; }
+require_flag_value() { if [ -z "${2:-}" ] || [ "${2#--}" != "$2" ]; then echo "Missing value for $1" >&2; exit 1; fi; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --name)    require_value "$1" "${2:-}"; NAME="$2"; shift 2 ;;
-    --target)  require_value "$1" "${2:-}"; TARGET="$2"; shift 2 ;;
-    --repo)    require_value "$1" "${2:-}"; REPO="$2"; shift 2 ;;
-    --privacy) require_value "$1" "${2:-}"; PRIVACY="$2"; shift 2 ;;
+    --name)    require_flag_value "$1" "${2:-}"; NAME="$2"; shift 2 ;;
+    --target)  require_flag_value "$1" "${2:-}"; TARGET="$2"; shift 2 ;;
+    --repo)    require_flag_value "$1" "${2:-}"; REPO="$2"; shift 2 ;;
+    --privacy) require_flag_value "$1" "${2:-}"; PRIVACY="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -104,7 +105,7 @@ cd "$TARGET"
 
 echo ""
 echo "Registering skills..."
-node AIDOCS/tools/engine.mjs sync
+node AIDOCS/tools/engine.mjs sync-skills
 echo ""
 echo "Health check..."
 if ! node AIDOCS/tools/engine.mjs doctor; then

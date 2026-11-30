@@ -1,23 +1,23 @@
-// commit.mjs - apply a staging file to the project. Two-phase: simulate every op
-// against in-memory copies first (any error aborts before a single write), then
-// persist, stamp the skill's state watermark, and clear the staging. This is the
-// safety the skills write through (DEV-AUDIT: compute fully before mutating).
+// commit.mjs - applies a lane's staging file, backing the `commit` command. Two-phase: every
+// action is simulated against in-memory copies first, and any error stops it before a write.
+// Then it persists, stamps the lane's watermark, archives dropped bullets, prunes past the caps,
+// and clears the staging.
 
 import { readFileSync, writeFileSync } from "node:fs";
 
 import { flag } from "./args.mjs";
 import { depNames, touchesCodeBoundBigSix } from "./bigsixDrift.mjs";
 import { bulletExtendedAnchor, slugify } from "./markdown.mjs";
-import { amendBullet, dropBullet, lifoInsert, overwriteCurrentState, overwriteSection } from "./mutators.mjs";
+import { amendBullet, amendText, confirmSection, dropBullet, lifoInsert, overwriteCurrentState, overwriteSection } from "./mutators.mjs";
 import { changelogInsert } from "./mutatorsChangelog.mjs";
 import { applyExtendedAction, findOrphanBullets } from "./mutatorsExtended.mjs";
 import { resolveFile } from "./paths.mjs";
 import { archiveBullets, autoPrune } from "./prune.mjs";
-import { clearStaging, loadStaging, loadState, recentCaptured, reconcilePending, saveState, SKILLS } from "./state.mjs";
+import { clearStaging, clipSlug, loadStaging, loadState, recentCaptured, reconcilePending, SKILLS, saveState } from "./state.mjs";
 import { validateStaging } from "./validate.mjs";
 
-// recent_captured rolling-window size. The AI uses it to answer "did I capture
-// this arc?" - a handful of recent slugs is enough, more would just bloat state.json.
+// The recent_captured window. A handful of slugs answers "did I capture this arc?", and more
+// would only bloat state.json.
 const RECENT_CAPTURED_LIMIT = 8;
 
 const EXTENDED_OPS = ["add", "drop", "replace"];
@@ -27,6 +27,8 @@ const EXTENDED_OPS = ["add", "drop", "replace"];
 function applyOp(content, action, dropped) {
   if (action.op === "lifo_insert") return lifoInsert(content, action.section, action.bullet, Boolean(action.extended_anchor));
   if (action.op === "amend_bullet") return amendBullet(content, action.section, action.match, action.bullet);
+  if (action.op === "amend_text") return amendText(content, action.section, action.find, action.with);
+  if (action.op === "confirm_section") return confirmSection(content, action.section);
   if (action.op === "drop_bullet") {
     const r = dropBullet(content, action.section, action.match);
     dropped.push({ file: action.file, line: r.removed });
@@ -98,23 +100,18 @@ export function cmdCommit(index, args) {
     process.exit(17);
   }
 
-  // Phase 2: persist, stamp the watermark, record this run's bullet slugs, clear
-  // staging. recent_captured is a rolling window of the last RECENT_CAPTURED_LIMIT
-  // lifo_insert slugs across recent commits (newest first). The AI reads them via
-  // `watermark` to answer "did I capture this arc?" without re-reading SESSION /
-  // MEMORY. recentCaptured honors the legacy last_captured key, so a state.json
-  // laid by an older engine migrates forward on this commit.
+  // Phase 2. This run's slugs lead the lane's window, newest first.
   for (const [key, content] of Object.entries(edited)) writeFileSync(resolveFile(index, key), content, "utf8");
   const state = loadState();
   const captured = [];
-  for (const a of staging.actions) if (a.op === "lifo_insert" || a.op === "amend_bullet") captured.push(slugify(a.bullet));
+  for (const a of staging.actions) if (a.op === "lifo_insert" || a.op === "amend_bullet") captured.push(clipSlug(slugify(a.bullet)));
   const merged = [...captured.reverse(), ...recentCaptured(state[skill])].slice(0, RECENT_CAPTURED_LIMIT);
   state[skill] = {
     runs: (state[skill]?.runs || 0) + 1,
     last_committed_at: new Date().toISOString(),
     recent_captured: merged,
-    // Carry the Big-6 mark across runs that did not touch it, names and date only, so a
-    // mark laid by an older engine sheds any other field it carried.
+    // The Big-6 mark carries across runs that did not touch it, names and date only.
+    // FRICTION: an older engine's mark held more fields, shed here.
     ...(state[skill]?.bigsix ? { bigsix: { names: state[skill].bigsix.names, derived_at: state[skill].bigsix.derived_at } } : {}),
   };
   // Re-stamp only when this run actually re-derived a code-bound Big-6 section. That is

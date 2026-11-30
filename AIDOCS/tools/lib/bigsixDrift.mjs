@@ -1,11 +1,7 @@
-// bigsixDrift.mjs - catches a MEMORY Big-6 that went stale against the code. The lean
-// -UpdateMemory pass only fills EMPTY Big-6 sections, so a populated and wrong one is
-// invisible to every routine run. The signal is the dependency-NAME set the code-bound
-// sections were last written against: never versions (a bump is not drift), never prose
-// (Stack legitimately says "there is no react-navigation"). A missing, unrecognized or
-// unparseable manifest returns null and the check goes silent, since a missing check beats
-// a lying one. A manifest that parses to no dependencies is an empty set, not silence, so
-// removing the last package still reads as drift.
+// bigsixDrift.mjs - names a MEMORY Big-6 gone stale against the code, which a routine pass never
+// sees since it fills only empty sections. The signal is the dependency-name set the code-bound
+// sections were last written against, never versions or prose. A manifest it cannot read keeps
+// it silent, while one with no dependencies is an empty set, so dropping the last one is drift.
 
 import { existsSync, readFileSync } from "node:fs";
 
@@ -13,7 +9,7 @@ import { fromRoot } from "./paths.mjs";
 
 // The Big-6 sections that make factual claims about the toolchain. Overview and
 // Conventions are narrative, so a dependency change says nothing about them.
-const CODE_BOUND_SECTIONS = ["Stack", "Architecture", "Environment", "Pipeline"];
+export const CODE_BOUND_SECTIONS = ["Stack", "Architecture", "Environment", "Pipeline"];
 
 // package.json - the dependency maps, keys only.
 function parsePackageJson(text) {
@@ -52,12 +48,9 @@ function parseGoMod(text) {
   return names.filter(Boolean);
 }
 
-// TOML (Cargo.toml, pyproject.toml). Three shapes carry dependency names. A dependency
-// table ([dependencies], [dev-dependencies], [tool.poetry.dependencies], a poetry group)
-// names them as keys. A dependency subtable ([dependencies.serde]) names ONE in its header
-// and its keys are that package's settings. A PEP 621 array (dependencies = [...] under
-// [project], or any group under [project.optional-dependencies]) names them as requirement
-// strings. Nothing under [package] or [project] itself is ever a name.
+// TOML (Cargo.toml, pyproject.toml) names dependencies three ways: as the keys of a dependency
+// table, in a subtable's header ([dependencies.serde], whose keys are its settings), and as
+// requirement strings in a PEP 621 array. Nothing under [package] or [project] itself is a name.
 const DEP_TABLE = /^\[(?:.*\.)?(?:dependencies|dev-dependencies|build-dependencies)\]$/;
 const DEP_SUBTABLE = /^\[(?:.*\.)?(?:dependencies|dev-dependencies|build-dependencies)\.["']?([^\]"']+)["']?\]$/;
 const REQUIREMENT_NAME = /["']([A-Za-z0-9][A-Za-z0-9_.-]*)/g;
@@ -123,17 +116,20 @@ export function depNames(index) {
   }
 }
 
-// True only when this run re-derived EVERY code-bound Big-6 section. Stamping on a single
-// section would let a lean gap-fill of one empty section certify three populated (and
-// possibly stale) ones as current, which is the exact blind spot this module exists to
-// close. -FULL re-walks all four, and so does a fresh project's first gap-fill.
+// The ops that re-judge a section: a rewrite, a corrected passage, or a confirmation that
+// the body still holds, so a -FULL pass never retypes a true section to lay the mark.
+const REJUDGE_OPS = ["overwrite_section", "amend_text", "confirm_section"];
+
+// True only when this run re-judged EVERY code-bound Big-6 section. Stamping on a single
+// section would let a lean fix to one section certify three populated (and possibly
+// stale) ones as current, which is the exact blind spot this module exists to close.
 export function touchesCodeBoundBigSix(actions) {
-  const written = new Set(
+  const judged = new Set(
     (actions || [])
-      .filter((a) => a.op === "overwrite_section" && a.file === "updatememory.memory")
+      .filter((a) => REJUDGE_OPS.includes(a.op) && a.file === "updatememory.memory")
       .map((a) => a.section),
   );
-  return CODE_BOUND_SECTIONS.every((s) => written.has(s));
+  return CODE_BOUND_SECTIONS.every((s) => judged.has(s));
 }
 
 // Warnings, never errors. A stale Big-6 is a prompt to run -FULL, not a broken repo.

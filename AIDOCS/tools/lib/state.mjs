@@ -1,14 +1,13 @@
-// state.mjs - the engine's mutable-state I/O. Owns the two machine-local files:
-// the staging file a skill writes before commit, and state.json's per-skill
-// watermarks. Both live under the active root's AIDOCS/tools, so an engine driven
-// with --root reads and writes the target's state, not its own.
+// state.mjs - the engine's machine-local state, backing the `state` command: the staging file a
+// lane writes before commit, and state.json's watermarks, gates, and stamps. Both live under the
+// active root's AIDOCS/tools, so an engine driven with --root reads the target's state.
 
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { fromRoot, indexPath, stagingDir, statePath } from "./paths.mjs";
 
-// The skill domains that own a staging lane plus a state watermark.
+// The lanes that each own a staging file and a watermark.
 export const SKILLS = ["updatesession", "updatememory"];
 
 function stagingPath(skill) {
@@ -42,21 +41,34 @@ export function reconcilePending() {
   return loadState().reconcile_pending === true;
 }
 
-// The rolling slug window for a skill's state entry, with the legacy key
-// honored: an older state.json carries last_captured, the current schema
-// recent_captured. Readers treat them as one field through this accessor, and the
-// next commit writes the canonical key, so the legacy name migrates forward on its own.
+// The moment an upgrade landed. -UpdateReview's window opens here, so the files the sync
+// itself wrote never read as the project's own changes.
+export function stampSynced() {
+  const state = loadState();
+  state.updatesync = { ...state.updatesync, last_synced_at: new Date().toISOString() };
+  saveState(state);
+}
+
+// A slug's opening words are enough to recognize an arc, and a whole long slug only bloats
+// every context read, so slugs are cut at a word boundary inside this limit.
+const SLUG_CHARS = 60;
+
+export function clipSlug(slug) {
+  if (slug.length <= SLUG_CHARS) return slug;
+  const cut = slug.slice(0, SLUG_CHARS);
+  return slug[SLUG_CHARS] === "-" ? cut : cut.replace(/-[^-]*$/, "");
+}
+
+// A lane's rolling slug window, every slug cut, so the next commit writes short slugs and an
+// old window shrinks on its own. FRICTION: an older state.json names it last_captured.
 export function recentCaptured(entry) {
-  if (Array.isArray(entry?.recent_captured)) return entry.recent_captured;
-  if (Array.isArray(entry?.last_captured)) return entry.last_captured;
+  if (Array.isArray(entry?.recent_captured)) return entry.recent_captured.map(clipSlug);
+  if (Array.isArray(entry?.last_captured)) return entry.last_captured.map(clipSlug);
   return [];
 }
 
-// Legacy watermark keys from the action-first skill rename (-SessionUpdate ->
-// -UpdateSession). The registry files / buckets / sizes were migrated by dictionary_rename
-// ops, but state.json's runtime watermark keys live outside the manifest's reach, so a
-// project that ran the old skills carries dead sessionupdate / memoryupdate (or the even
-// older underscore forms) beside the canonical keys.
+// FRICTION: the lanes were once named target-first (sessionupdate, and session_update before
+// that). The registry moved by manifest ops, but state.json sits outside the manifest's reach.
 const LEGACY_WATERMARK_KEYS = {
   sessionupdate: "updatesession",
   session_update: "updatesession",
@@ -64,11 +76,8 @@ const LEGACY_WATERMARK_KEYS = {
   memory_update: "updatememory",
 };
 
-// One-time migration: fold any legacy watermark key into its canonical skill key, then
-// drop the legacy one. The canonical wins when both exist (it is the live key), so a
-// legacy run count is shed rather than merged - watermarks are advisory. Idempotent:
-// returns the renames done, empty when nothing legacy remains. upgrade calls this so a
-// synced project sheds the dead keys the registry rename left behind in state.json.
+// Folds each legacy key into its lane and drops it, returning the renames done. The live key
+// wins when both exist, since a watermark is advisory. upgrade runs this on every sync.
 export function migrateLegacyWatermarkKeys() {
   const state = loadState();
   const renamed = [];
@@ -82,13 +91,9 @@ export function migrateLegacyWatermarkKeys() {
   return renamed;
 }
 
-// A cross-project doc ref (an un-renamed <Other>_MEMORY.md after a rename migration)
-// or an unresolved import marker is the signature of an incomplete reconcile. The
-// data lanes are scanned, the project's own name is the baseline, so any other
-// project's doc ref is residue. Returns human-readable lines, empty when clean.
-// The prefix group must accept the same [A-Za-z0-9] leader as validName so a
-// digit-leading project name (321DONE-web, 9to5) is matched whole, not stripped at
-// the digits and misread as a cross-project ref.
+// A doc ref to another project's file (an un-renamed <Other>_MEMORY.md after a rename) or an
+// unresolved import marker means the reconcile is unfinished. The leader accepts a digit, as
+// validName does, so a name like 321DONE-web is matched whole, never cut at its digits.
 const DOC_REF = /\b([A-Za-z0-9][A-Za-z0-9_-]*)_(MEMORY|SESSION|BACKLOG|DEV-AUDIT|AUTO-PUSH)(?:_EXTENDED|_ARCHIVE)?\.md\b/g;
 function scanReconcileResidue() {
   const out = [];
@@ -110,42 +115,39 @@ function scanReconcileResidue() {
   return out;
 }
 
-// state command: print state, or flip the reconcile_pending gate (the Setup ->
-// reconcile handoff). Setup sets it before the migration capture, so commit holds
-// auto-prune while it is set and the capture stays additive. The reconciliation
-// pass (the gated -Update) curates the capture and clears the gate, or clear it by
-// hand with --clear-reconcile. Steady-state auto-prune resumes once the gate is
-// clear. Clearing refuses on reconcile residue (an incomplete distillation) unless
-// --force is passed, so a half-finished reconcile cannot quietly graduate.
-export function cmdState(_index, args) {
-  if (args.includes("--set-reconcile") || args.includes("--clear-reconcile")) {
-    const value = args.includes("--set-reconcile");
-    const state = loadState();
-    if (!value && !args.includes("--force")) {
-      const residue = scanReconcileResidue();
-      if (residue.length) {
-        console.error(`state: ${residue.length} reconcile residue item(s) - the gate stays set (distill / rename, or --force to override):`);
-        for (const r of residue) console.error(`  - ${r}`);
-        process.exit(13);
-      }
+// Clearing the gate ends the reconcile pass, whose direct edits bypass commit's stamp, so both
+// lanes are stamped current, each keeping its slug window, and legacy keys drop. Every other key
+// (the sync and send stamps) is kept as it is.
+function clearReconcile(state) {
+  const now = new Date().toISOString();
+  const cleared = { ...state, reconcile_pending: false };
+  for (const legacy of Object.keys(LEGACY_WATERMARK_KEYS)) delete cleared[legacy];
+  for (const skill of SKILLS) {
+    const entry = { runs: state[skill]?.runs || 0, last_committed_at: now };
+    const recent = recentCaptured(state[skill]);
+    if (recent.length) entry.recent_captured = recent;
+    cleared[skill] = entry;
+  }
+  saveState(cleared);
+}
+
+// Setup sets the gate before the migration capture, so commit holds auto-prune and the
+// capture stays additive. The reconcile pass clears it, refused on residue unless --force,
+// so a half-finished reconcile cannot quietly graduate.
+export function cmdState(args) {
+  if (args.includes("--set-reconcile")) {
+    saveState({ ...loadState(), reconcile_pending: true });
+    console.log("state: reconcile_pending = true.");
+    return;
+  }
+  if (args.includes("--clear-reconcile")) {
+    const residue = args.includes("--force") ? [] : scanReconcileResidue();
+    if (residue.length) {
+      console.error(`state: ${residue.length} reconcile residue item(s) - the gate stays set (distill / rename, or --force to override):`);
+      for (const r of residue) console.error(`  - ${r}`);
+      process.exit(13);
     }
-    if (value) { state.reconcile_pending = true; saveState(state); console.log("state: reconcile_pending = true."); return; }
-    // Clearing the gate ends the reconciliation pass, whose direct-edit reshape bypasses
-    // commit's watermark stamp. Stamp both lanes current, and reduce to the canonical
-    // shape so a legacy migration's pre-rebuild watermark keys (session_update /
-    // memory_update) do not linger beside the new ones. Preserve recent_captured if a
-    // commit had stamped slugs before the reconcile pass, so the AI's "did I
-    // capture this arc?" lookup survives the gate flip. Fall back to the legacy
-    // last_captured key so an older state.json still carries forward.
-    const now = new Date().toISOString();
-    const normalized = { reconcile_pending: false };
-    for (const skill of SKILLS) {
-      const entry = { runs: state[skill]?.runs || 0, last_committed_at: now };
-      const recent = recentCaptured(state[skill]);
-      if (recent.length) entry.recent_captured = recent;
-      normalized[skill] = entry;
-    }
-    saveState(normalized);
+    clearReconcile(loadState());
     console.log("state: reconcile_pending = false. Lanes stamped current.");
     return;
   }

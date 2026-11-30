@@ -1,26 +1,19 @@
-// doctorExposure.mjs - what the repository would publish, read from git rather than from the
-// .gitignore text. An ignore rule never untracks a file added before it, and a new unignored
-// file is one `git add -A` from a commit, so the scan covers the index plus the untracked
-// files git would add, reading each working copy (what the release lane stages first).
-// Errors (structural tier, a sync or a push must stop): a secret-shaped string, or a
-// privacy-gated path that is tracked or unignored. Warnings: a user home path, which pins a
-// doc to one machine. Silent when the project is not a repository.
+// doctorExposure.mjs - doctor's exposure arm: what the repository would publish, read from git
+// rather than the .gitignore text, since an ignore rule never untracks an earlier file. It reads
+// the index plus what the next `add -A` takes. A secret-shaped string or a gated path tracked or
+// unignored is an error, a user home path warns, and off a repository it stays silent.
 
-import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { gitRead } from "./gitDrift.mjs";
-import { repoRoot } from "./paths.mjs";
+import { filesMatching, publishableFiles } from "./git.mjs";
+import { readText, repoRoot } from "./paths.mjs";
 
 const MAX_BYTES = 512 * 1024;
 
-// The shapes a leaked credential takes. Every prefix is followed by a class bracket in this
-// source, so the scan never matches its own definitions. A vendor shape is exempt only when
-// the match reads as a documented example. A shape whose prefix is an everyday syllable
-// (sk-) also needs a non-word left boundary and both a digit and a capital in the match, so
-// a kebab-case slug ending a word in sk never reads as a key. An assignment's value is
-// exempt when it reads as a placeholder, so a tracked .env.example passes, and a real value
-// that happens to carry a placeholder word or a dollar sign is accepted as the price of that.
+// The shapes a leaked credential takes, each prefix followed by a class bracket so the scan
+// never matches its own source. A match that reads as an example passes. A MIXED shape, whose
+// prefix is an everyday syllable (sk-), also needs a non-word left edge, a digit, and a
+// capital, so a kebab-case slug ending in sk never reads as a key.
 const MIXED = true;
 const VENDOR_SHAPES = [
   ["an AWS access key", /AKIA[0-9A-Z]{16}/],
@@ -30,8 +23,9 @@ const VENDOR_SHAPES = [
   ["a private key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ["a JWT", /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/],
 ];
-// The value is always the last capture group. The unquoted form is the shell and .env
-// style: an upper-case name at the line start, a bare value with a letter and a digit.
+// The value is the last capture. The unquoted form is the shell and .env style: an upper-case
+// name at the line start and a bare value with a letter and a digit. A value that reads as a
+// placeholder passes, so a tracked .env.example does, at the price of a real value carrying one.
 const ASSIGNMENT_SHAPES = [
   ["a credential assignment", /\b(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)[a-z_]*["']?\s*[:=]\s*["']([^"'\s]{8,})["']/i],
   ["an unquoted credential assignment", /^\s*(?:export\s+)?[A-Z][A-Z0-9_]*(?:PASS(?:WORD)?|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY)[A-Z0-9_]*\s*=\s*(?=[^\s"']*[0-9])(?=[^\s"']*[A-Za-z])([A-Za-z0-9_\-+/=.]{8,})\s*$/],
@@ -68,29 +62,8 @@ const PUBLIC_LOCAL = [
   [/^WDDOCS\/(?:ARCHIVE|DESIGN|IDEAS)\/(?!\.gitkeep$)/, "a WDDOCS doc"],
 ];
 
-// The index plus the untracked files git would add on the next `add -A`, relative to the
-// root, or null off a repository. Run at the root, so a project nested in a larger
-// repository lists its own. `tracked` tells the two apart in the report.
-function publishable(root) {
-  try {
-    const list = (args) => gitRead(root, ["ls-files", "-z", ...args]).split("\0").filter(Boolean);
-    const tracked = list([]);
-    return { files: [...tracked, ...list(["--others", "--exclude-standard"])], tracked: new Set(tracked) };
-  } catch { return null; }
-}
-
-// The file's lines, or null when it is gone from the working tree, not a regular file (git
-// publishes a symlink's target text, never what it points at), too large to be hand-written,
-// or binary.
-function textLines(abs) {
-  let st;
-  try { st = lstatSync(abs); } catch { return null; }
-  if (!st.isFile() || st.size > MAX_BYTES) return null;
-  let buf;
-  try { buf = readFileSync(abs); } catch { return null; }
-  if (buf.subarray(0, 8000).includes(0)) return null;
-  return buf.toString("utf8").split(/\r?\n/);
-}
+// The upstream template repo receives reports that quote private project content.
+const UPSTREAM_LOCAL = [[/^REVIEW\//, "a queued project review"]];
 
 // exposure.skip_secret_scan: path globs for third-party content, such as scraped pages that
 // ship their own public keys. Git resolves them as pathspecs, so they match as its own rules
@@ -99,15 +72,13 @@ function textLines(abs) {
 function secretScanSkips(root, index, notes) {
   const globs = index.exposure?.skip_secret_scan;
   if (!Array.isArray(globs) || globs.length === 0) return new Set();
-  const specs = globs.filter((g) => typeof g === "string" && g.trim()).map((g) => `:(glob)${g.trim()}`);
-  if (specs.length !== globs.length) notes.push("exposure.skip_secret_scan holds an entry that is not a path glob, which is ignored");
-  if (specs.length === 0) return new Set();
-  try {
-    return new Set(gitRead(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...specs]).split("\0").filter(Boolean));
-  } catch {
-    notes.push("exposure.skip_secret_scan did not resolve as git pathspecs, so the secret scan covers every file");
-    return new Set();
-  }
+  const usable = globs.filter((g) => typeof g === "string" && g.trim());
+  if (usable.length !== globs.length) notes.push("exposure.skip_secret_scan holds an entry that is not a path glob, which is ignored");
+  if (usable.length === 0) return new Set();
+  const matched = filesMatching(root, usable);
+  if (matched) return matched;
+  notes.push("exposure.skip_secret_scan did not resolve as git pathspecs, so the secret scan covers every file");
+  return new Set();
 }
 
 function secretShape(line) {
@@ -126,12 +97,13 @@ function secretShape(line) {
 
 export function runExposureChecks(index) {
   const root = repoRoot();
-  const found = publishable(root);
+  const found = publishableFiles(root);
   const errors = [];
   const warns = [];
   const skipNotes = [];
   if (found) {
-    const gated = index.privacy === "public" ? [...ALWAYS_LOCAL, ...PUBLIC_LOCAL] : ALWAYS_LOCAL;
+    const gated = index.privacy === "public" ? [...ALWAYS_LOCAL, ...PUBLIC_LOCAL]
+      : index.privacy === "full" ? [...ALWAYS_LOCAL, ...UPSTREAM_LOCAL] : ALWAYS_LOCAL;
     const skip = secretScanSkips(root, index, skipNotes);
     for (const rel of found.files) {
       const tracked = found.tracked.has(rel);
@@ -141,8 +113,9 @@ export function runExposureChecks(index) {
           ? `tracked ${gate[1]} "${rel}" - the privacy gate keeps it local (git rm --cached, then commit)`
           : `unignored ${gate[1]} "${rel}" - the next add -A would publish it (add the ignore rule)`);
       }
-      const lines = textLines(join(root, rel));
-      if (!lines) continue;
+      const text = readText(join(root, rel), MAX_BYTES);
+      if (text === null) continue;
+      const lines = text.split(/\r?\n/);
       let homePathNamed = false;
       const scanSecrets = !skip.has(rel);
       lines.forEach((line, i) => {

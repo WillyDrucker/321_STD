@@ -1,24 +1,21 @@
-// doctorIntegrity.mjs - the structural-integrity arm of doctor: registry pointers
-// resolve, declared files exist as regular files, memory and session docs hold the
-// expected shape (Purpose, Big-6, divider, LIFO, no code fences in EXTENDED), every
-// main-file [+] bullet pairs with its EXTENDED sub-section, skill bodies carry a
-// frontmatter contract, auto-memory pointers mirror the seed, the upgrade
-// bookkeeping arrays are well-formed, and the privacy gate matches the registry's
-// declared mode. "Is the project structurally what the spec says it should be?"
+// doctorIntegrity.mjs - doctor's structural arm: the registry resolves, the memory and session
+// docs hold their shape, every [+] bullet has its EXTENDED sub-section, the skill bodies carry
+// their frontmatter, the auto-memory pointers and the dispatch match their sources, the upgrade
+// bookkeeping is well-formed, and .gitignore matches the privacy mode.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { hasPrivacyBlock } from "./gitignore.mjs";
 import { findOrphanBullets } from "./mutatorsExtended.mjs";
-import { fromHomeRef, fromRoot, isExternalRef, readRegisteredFile } from "./paths.mjs";
-import { isFile } from "./prose.mjs";
+import { autoMemoryRuntime, autoMemorySeed, fromRoot, isFile, PROFILE_FILE, RULE_FILE, readRegisteredFile } from "./paths.mjs";
+import { reviewQueue } from "./review.mjs";
+import { autoMemoryDrift } from "./syncAutoMemory.mjs";
+import { frontmatterField, registeredSkills } from "./syncSkills.mjs";
 
 const BIG6 = ["Overview", "Stack", "Architecture", "Environment", "Pipeline", "Conventions"];
 
-// The integrity arm groups its checks into the doctor's two tiers: errors fail the
-// run (structural mismatch the AI must address) and warns survive it (drift the AI
-// can fix but the project is still usable).
+// Errors fail the run (the structure is wrong), warnings do not (drift the project survives).
 export function runIntegrityChecks(index) {
   return {
     errors: {
@@ -34,7 +31,10 @@ export function runIntegrityChecks(index) {
     },
     warns: {
       "Privacy drift":        checkPrivacyDrift(index),
-      "Dispatch description": checkDispatchDescriptions(index),
+      "Skill dispatch":       checkDispatch(index),
+      "Customizations":       checkCustomizedFiles(index),
+      "Auto-memory sync":     autoMemoryDrift(index),
+      "Review queue":         reviewQueue(index),
     },
   };
 }
@@ -43,15 +43,14 @@ function needPurpose(content, label, issues) {
   if (!/^\*\*Purpose:\*\*/m.test(content)) issues.push(`${label}: missing **Purpose:** callout`);
 }
 
-// Code never belongs in EXTENDED - it lives in the source, and the 1:1 import elides
-// it to a marker. The staging gate blocks a fenced body, but a direct-edit reconcile
-// bypasses staging, so doctor catches a fence the hand-edit path would let through.
+// Code lives in the source, never in EXTENDED. The staging gate blocks a fence, and this
+// catches one a direct-edit reconcile let through.
 function needNoFence(content, label, issues) {
   if (/^\s*```/m.test(content)) issues.push(`${label}: contains a fenced code block (code lives in source - summarize the takeaway to prose)`);
 }
 
-// Every registered path and file resolves on disk, the auto-memory seed exists,
-// and every bucket / size key points at a real file key (no drift).
+// Every registered path and file resolves, the seed exists, every bucket and size key names a
+// file key, and every dispatch body exists.
 function checkRegistry(index) {
   const issues = [];
   for (const [k, p] of Object.entries(index.paths || {})) {
@@ -62,7 +61,7 @@ function checkRegistry(index) {
     if (!existsSync(abs)) issues.push(`file "${k}" -> ${p} does not exist`);
     else if (!isFile(abs)) issues.push(`file "${k}" -> ${p} is not a regular file`);
   }
-  const seed = index.auto_memory?.seed ?? index.auto_memory?.source;   // legacy key honored
+  const seed = index.auto_memory?.seed;
   if (seed && !existsSync(fromRoot(seed))) issues.push(`auto_memory seed -> ${seed} does not exist`);
   const fileKeys = new Set(Object.keys(index.files || {}));
   for (const k of Object.keys(index.buckets || {})) if (!fileKeys.has(k)) issues.push(`bucket key "${k}" has no matching file`);
@@ -106,53 +105,39 @@ function checkSessionShape(index) {
   return issues;
 }
 
-// Each registered skill body is well-formed: a frontmatter name + description (sync
-// reads the description into the router, so a missing one ships an empty entry) and a
-// Purpose callout. A legacy plural AIDOCS/SKILLS/ tree is a not-yet-imported pre-321
-// skill set, flagged so the migration finishes bringing it into AIDOCS/SKILL/.
+// Each body carries a frontmatter name and description (the router shows the description) and
+// a Purpose callout. A plural AIDOCS/SKILLS/ is a pre-321 skill set the migration has not
+// brought into AIDOCS/SKILL/ yet.
 function checkSkillBodies(index) {
   const issues = [];
   if (existsSync(fromRoot("./AIDOCS/SKILLS"))) issues.push("legacy AIDOCS/SKILLS/ (plural) present - migrate it into AIDOCS/SKILL/");
   const bodiesRel = index.paths?.skills_bodies;
-  if (!bodiesRel) return issues;
+  if (!bodiesRel || !existsSync(fromRoot(bodiesRel))) return issues;
   const dir = fromRoot(bodiesRel);
-  if (!existsSync(dir)) return issues;
   for (const f of readdirSync(dir).filter((n) => /^SKILL_.+\.md$/.test(n))) {
     const content = readFileSync(join(dir, f), "utf8");
-    const fm = content.match(/^---\n([\s\S]*?)\n---/);
-    if (!fm) { issues.push(`${f}: missing frontmatter block`); continue; }
-    if (!/^name:\s*\S/m.test(fm[1])) issues.push(`${f}: frontmatter missing name`);
-    if (!/^description:\s*\S/m.test(fm[1])) issues.push(`${f}: frontmatter missing description (sync reads it into the router)`);
+    if (!/^---\r?\n[\s\S]*?\r?\n---/.test(content)) { issues.push(`${f}: missing frontmatter block`); continue; }
+    if (!frontmatterField(content, "name")) issues.push(`${f}: frontmatter missing name`);
+    if (!frontmatterField(content, "description")) issues.push(`${f}: frontmatter missing description (sync-skills reads it into the router)`);
     if (!/^\*\*Purpose:\*\*/m.test(content)) issues.push(`${f}: missing **Purpose:** callout`);
   }
   return issues;
 }
 
-// AGENTS auto-memory links resolve to real rule files. The mirror is checked against the
-// in-repo seed (auto_memory.seed), the shippable canonical set. The runtime source of
-// truth is the external Claude memory (auto_memory.path), which may carry extra
-// project-custom rules - not a mirror concern. Legacy auto_memory.source (pre-seed/path
-// schema) is honored so the rename is non-breaking.
-//
-// The mirror is OPT-IN (auto_memory.agents_mirror: true), and OFF by default, because the
-// template AGENTS.md deliberately carries no rules inventory - a restated rule drifts, and
-// this one did. A project that still wants the mirror (to feed a model that cannot load
-// Claude's native memory) turns it on and gets both directions checked. Defaulting it on
-// would fail once per rule file on every run, forever, and a check that is always red is
-// worse than no check: it trains everyone to skim past the doctor.
+// Every AGENTS.md link to a seed rule resolves, since a dangling link is always a bug. The
+// full mirror, every rule linked from AGENTS.md for a model that cannot load Claude's memory,
+// is opt-in through auto_memory.agents_mirror. FRICTION: on by default it failed once per
+// rule on every run, and a check that is always red trains everyone to skim the doctor.
 function checkAutoMemory(index) {
   const issues = [];
   const agentsRel = index.paths?.agents_md;
-  const srcRel = index.auto_memory?.seed ?? index.auto_memory?.source;
-  if (!agentsRel || !srcRel) return issues;
+  if (!agentsRel) return issues;
   const agentsAbs = fromRoot(agentsRel);
-  const dirAbs = fromRoot(srcRel);
+  const dirAbs = fromRoot(autoMemorySeed(index));
   if (!existsSync(agentsAbs) || !existsSync(dirAbs)) return issues;
-  const agents = readFileSync(agentsAbs, "utf8");
-  const linked = [...agents.matchAll(/\]\(((?:feedback_|reference_|user_)[^)]+\.md)\)/g)].map((m) => m[1]);
-  const onDisk = readdirSync(dirAbs).filter((f) => /^(feedback_|reference_|user_).+\.md$/.test(f));
-
-  // A dangling link is ALWAYS a bug, mirror or not - it points at a file that is not there.
+  const seedFile = (f) => RULE_FILE.test(f) || PROFILE_FILE.test(f);
+  const linked = [...readFileSync(agentsAbs, "utf8").matchAll(/\]\(([^)/]+\.md)\)/g)].map((m) => m[1]).filter(seedFile);
+  const onDisk = readdirSync(dirAbs).filter(seedFile);
   for (const l of linked) if (!onDisk.includes(l)) issues.push(`AGENTS auto-memory link "${l}" has no rule file`);
   if (index.auto_memory?.agents_mirror !== true) return issues;
   for (const f of onDisk) if (!linked.includes(f)) issues.push(`auto-memory "${f}" has no AGENTS pointer`);
@@ -160,16 +145,14 @@ function checkAutoMemory(index) {
 }
 
 // The rule index (MEMORY.md in the seed, and in the runtime when the registry can reach
-// it) is a pointer list, and a pointer to a missing file is always a bug. history: the
+// it) is a pointer list, and a pointer to a missing file is always a bug. FRICTION: the
 // index reconcile once carried upstream's placeholder-profile line into a project that
 // had renamed the profile, and nothing read the index to notice.
 function checkAutoMemoryIndex(index) {
   const issues = [];
-  const homes = [];
-  const seedRel = index.auto_memory?.seed ?? index.auto_memory?.source;
-  if (seedRel) homes.push(["seed", fromRoot(seedRel)]);
-  const pathRef = index.auto_memory?.path;
-  if (pathRef && isExternalRef(pathRef)) homes.push(["runtime", fromHomeRef(pathRef)]);
+  const homes = [["seed", fromRoot(autoMemorySeed(index))]];
+  const runtimeDir = autoMemoryRuntime(index);
+  if (runtimeDir) homes.push(["runtime", runtimeDir]);
   for (const [label, dir] of homes) {
     const md = join(dir, "MEMORY.md");
     if (!existsSync(md)) continue;
@@ -183,31 +166,23 @@ function checkAutoMemoryIndex(index) {
   return issues;
 }
 
-// The registry's skills.dispatch.<key>.description is a hand-maintained copy of each skill
-// body's frontmatter description:. When a body changes, the registry silently keeps the old
-// text. `sync` repairs it, but nothing tells you to run `sync`, so this is the thing that
-// tells you. history: the template's own dispatch drifted this way and nothing caught it.
-function checkDispatchDescriptions(index) {
+// The dispatch is a copy of what the skill bodies say, rebuilt by sync-skills and by upgrade,
+// and nothing else says when a body changed. FRICTION: the template's own dispatch once
+// drifted from its bodies and nothing caught it.
+function checkDispatch(index) {
   const issues = [];
-  const dispatch = index.skills?.dispatch || {};
-  for (const [key, entry] of Object.entries(dispatch)) {
-    if (!entry?.body || !entry?.description) continue;
-    const abs = fromRoot(entry.body);
-    if (!existsSync(abs)) continue;
-    const fm = readFileSync(abs, "utf8").match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    if (!fm) continue;
-    const desc = fm[1].match(/^description:[ \t]*(.+)$/m)?.[1]?.trim();
-    if (!desc) continue;
-    if (desc !== entry.description.trim()) {
-      issues.push(`dispatch "${key}" description has drifted from its skill body. Run \`engine.mjs sync\` to regenerate.`);
-    }
+  const registered = index.skills?.dispatch || {};
+  for (const [key, live] of Object.entries(registeredSkills(index)?.dispatch || {})) {
+    const entry = registered[key];
+    if (!entry) { issues.push(`${live.body} is not registered. Run \`engine.mjs sync-skills\` to register it.`); continue; }
+    const drifted = entry.flag !== live.flag ? "flag" : (entry.description || "") !== live.description ? "description" : null;
+    if (drifted) issues.push(`dispatch "${key}" ${drifted} has drifted from its skill body. Run \`engine.mjs sync-skills\` to regenerate.`);
   }
   return issues;
 }
 
-// Every [+] bullet in a main file pairs with a ### sub-section in its EXTENDED. The
-// commit gate enforces this on staged writes. Doctor enforces it on a direct-edit
-// reconcile, which bypasses commit. The pairing is checked main-to-extended only.
+// Every [+] bullet in a main file pairs with a ### sub-section in its EXTENDED. commit holds
+// staged writes to this, and doctor holds a direct-edit reconcile to it.
 function checkOrphans(index) {
   const issues = [];
   for (const key of Object.keys(index.files || {})) {
@@ -220,11 +195,9 @@ function checkOrphans(index) {
   return issues;
 }
 
-// A public project not gating its own knowledge is a leak: Tier B (memory, auto-memory,
-// WDDOCS, the pruned *_ARCHIVE.md overflow) would be committed to an open repo. A missing
-// .gitignore leaks in any mode, since Tier C secrets would track too. Error-tier
-// (DEV-AUDIT anchor: fail at the gate where the damage is real). "full" (the template
-// repo) is hand-maintained and an unset mode is a legacy project - both skip.
+// A public project that does not gate its own knowledge would commit it to an open repository,
+// and a missing .gitignore tracks secrets in any mode. "full" (the template) is hand-maintained
+// and an unset mode is a legacy project, so both skip.
 function checkPrivacyLeak(index) {
   const mode = index.privacy;
   if (!mode || mode === "full") return [];
@@ -236,9 +209,8 @@ function checkPrivacyLeak(index) {
   return [];
 }
 
-// A private project still carrying the public gate is drift, not a leak: it over-ignores
-// its own knowledge (keeps Tier B local when private would track it), nothing is exposed.
-// Warning-tier, fixed by `privacy --set private`.
+// A private project still carrying the public gate keeps its own knowledge local. Nothing
+// leaks, so it warns.
 function checkPrivacyDrift(index) {
   if (index.privacy !== "private") return [];
   const giAbs = fromRoot("./.gitignore");
@@ -248,11 +220,8 @@ function checkPrivacyDrift(index) {
   return [];
 }
 
-// The upgrade bookkeeping arrays are well-formed: engine.operations_applied is a list of
-// unique names (the journal of applied manifest ops), customizations[] is a list of
-// project-relative paths whose files exist (a stale entry would silently shield a
-// missing file from a future upgrade). Both are optional - a pre-upgrade-aware project
-// has neither field, and that is fine.
+// The journal is a list of unique op names and customizations[] a list of paths. Both are
+// optional, since a project laid before upgrades existed carries neither.
 function checkUpgradeSchema(index) {
   const issues = [];
   const applied = index.engine?.operations_applied;
@@ -268,14 +237,16 @@ function checkUpgradeSchema(index) {
     }
   }
   const custom = index.customizations;
-  if (custom !== undefined) {
-    if (!Array.isArray(custom)) issues.push("customizations is not an array");
-    else {
-      for (const path of custom) {
-        if (typeof path !== "string") { issues.push(`customizations has a non-string entry: ${JSON.stringify(path)}`); continue; }
-        if (!existsSync(fromRoot(path))) issues.push(`customizations entry "${path}" points to a missing file`);
-      }
-    }
-  }
+  if (custom !== undefined && !Array.isArray(custom)) issues.push("customizations is not an array");
+  else for (const path of custom || []) if (typeof path !== "string") issues.push(`customizations has a non-string entry: ${JSON.stringify(path)}`);
   return issues;
+}
+
+// A customizations[] entry for a missing file is a deliberate deletion (merge-status calls it
+// local-absent and keeps it) or a stale entry, so it warns. FRICTION: as an error it failed
+// the release lane for a state -UpdateSync sanctions.
+function checkCustomizedFiles(index) {
+  if (!Array.isArray(index.customizations)) return [];
+  return index.customizations.filter((p) => typeof p === "string" && !existsSync(fromRoot(p)))
+    .map((p) => `customizations entry "${p}" names a missing file - keep it for a deliberate deletion, drop it if stale`);
 }

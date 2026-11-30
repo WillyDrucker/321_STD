@@ -1,11 +1,7 @@
-// upgradeOps.mjs - the dispatch table for the named manifest operations the
-// upgrade command applies. Each handler takes the uniform (op, index, source, root,
-// dryRun) shape and returns { applied, deferred?, note }: applied=true did the change,
-// deferred=true is a customization-skip that stays in missing[] for the next run, and
-// applied=false (no deferred) is a clean no-op (idempotent: already-effective).
-// dryRun=true computes the decision without writing. Registry-mutating ops live in
-// upgradeOpsRegistry.mjs, project-tree ops in upgradeOpsFiles.mjs. A new op type
-// lands in its seam file and registers here.
+// upgradeOps.mjs - the manifest op types and their handlers. Every handler takes (op, index,
+// source, root, dryRun) and returns { applied, deferred?, note }: applied did the change,
+// deferred is a customization skip that stays pending, and neither is a no-op. A dry run decides
+// without writing. Registry ops live in upgradeOpsRegistry.mjs, tree ops in upgradeOpsFiles.mjs.
 
 import {
   applyAutoMemoryAdd,

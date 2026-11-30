@@ -1,11 +1,6 @@
-# 04-upgrade-ops.sh - the upgrade command's manifest operation APPLY surface, one
-# isolated project per operation kind: registry_extend + file_add_template (T31),
-# re-run idempotency (T32), the manifest-less engine fallback (T34), registry_rename
-# (T38/T39), the action-first rename manifest end-to-end (T40), file_delete (T41,
-# which keeps its containment rejection for self-containment), and section_text_diff
-# with the project name (T124) plus its deferral and snapshot (T136). The safety perimeter
-# (dry-run, fail-fast, reconcile gate, containment, customizations[] deferral) lives
-# in 06-upgrade-guards.sh; the AI merge / orphan punch lists in 07-sync-judgment.sh.
+# 11-upgrade-ops.sh - each manifest operation upgrade applies, one project per kind, with its
+# journal and a re-run's idempotency, the manifest-less engine, and the shipped manifest's rule
+# that a retired path stays retired.
 
 echo "=== T31: upgrade applies missing manifest operations (registry_extend, file_add_template), records names, bumps version ==="
 UP="$BASE/upgrade"
@@ -220,3 +215,13 @@ reg_get "$SM" engine.operations_applied | grep -q "diff_absent_heading\|diff_abs
 reg_get "$SM" engine.operations_applied | grep -q "diff_real_section" && pass "the op that applied is journaled" || fail "the applied op was not journaled"
 grep -q "(none yet)" "$SM/TEMP/engine-backup-pre-upgrade/AIDOCS/SmProj_DEV-AUDIT.md" && pass "the prior body of the data file is in the pre-upgrade snapshot" || fail "the replaced data-file body was not snapshotted"
 grep -q "SmProj keeps none open." "$SM/AIDOCS/SmProj_DEV-AUDIT.md" && pass "the real section took the body" || fail "the real section was not replaced"
+
+echo "=== T173: no delete or rename op in the shipped manifest names a path the engine ships today ==="
+# A legacy project with an empty journal replays every op, so a reused name would be deleted.
+LIVE="$(node -e '
+const fs=require("fs"),path=require("path"),root=process.argv[1];
+const at=(o)=>o.type==="file_delete"?o.file:o.type==="skill_delete"?`AIDOCS/SKILL/${o.file}`:o.type==="skill_rename"?`AIDOCS/SKILL/${o.from}`:null;
+const ops=JSON.parse(fs.readFileSync(path.join(root,"AIDOCS/MANIFEST.json"),"utf8")).operations;
+process.stdout.write(ops.filter((o)=>at(o)&&fs.existsSync(path.join(root,at(o)))).map((o)=>`${o.name} -> ${at(o)}`).join(" "));
+' "$REAL")"
+[ -z "$LIVE" ] && pass "every retired path stays retired" || fail "a manifest op retires a live path: $LIVE"

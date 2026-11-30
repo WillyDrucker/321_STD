@@ -1,27 +1,14 @@
-// prune.mjs - post-commit auto-prune. Either side of a main + EXTENDED pair over its
-// line cap drops bullet/sub-section pairs bottom-up (oldest first) until BOTH lanes
-// sit at or under their prune_to, or only protected bullets remain. Pairs are archived
-// together under one timestamp into AIDOCS/<NAME>_<LANE>_ARCHIVE/ - the bullets land in
-// <YYYYMMDD-HHMM>_<NAME>_<LANE>.md, the matching sub-sections in the paired _EXTENDED.md,
-// so the archive reads one pass as one event. This commit's fresh bullets are protected,
-// so new entries never archive on landing.
-// The folder is created on the fly. Existing flat-file archives from earlier engines are
-// not migrated - they stay on disk as part of the recovery net.
+// prune.mjs - post-commit auto-prune. Either side of a main + EXTENDED pair over its cap,
+// measured on the LIFO alone, archives bullet/sub-section pairs oldest first into
+// AIDOCS/<NAME>_<LANE>_ARCHIVE/ under one timestamp until both sit at prune_to. The static
+// sections above the LIFO never count and never move, and this commit's fresh bullets stay.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { bulletExtendedAnchor, findLifoSubsectionBounds, findSectionBounds } from "./markdown.mjs";
-import { resolveFile } from "./paths.mjs";
-
-// YYYYMMDD-HHMM in local time, the user-readable canonical archive stamp. Local time
-// because humans read these filenames, not UTC. Same stamp is shared by the main +
-// extended files written in one prune pass so the pair is rejoinable by filename.
-function timestamp() {
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
-}
+import { plural } from "./args.mjs";
+import { bulletExtendedAnchor, cappedLines, findLifoSubsectionBounds, findSectionBounds } from "./markdown.mjs";
+import { fileStamp, resolveFile } from "./paths.mjs";
 
 // Remove a `### sub-section` by anchor, returning the new content and the removed
 // block (trimmed) for the archive, or removed: null when the anchor is absent.
@@ -33,17 +20,14 @@ function removeSubsection(content, anchor) {
   return { content: [...lines.slice(0, b.startIdx), ...lines.slice(b.endIdx)].join("\n"), removed };
 }
 
-// Pure: drop bullet/sub-section pairs bottom-up until BOTH main and extended sit at or
-// below their prune_to (or only protected bullets remain). Either side over its cap
-// triggers the loop. extended is null for a lane with no paired _extended file, and
-// extCap/extPruneTo may be absent (the OR clause then short-circuits on main only).
-// Returns { main, extended, bullets, subsections } - bullets in archive order, the
-// matching sub-sections in the same order. null when nothing needed pruning.
+// Bullet and sub-section pairs dropped bottom-up until both sides sit at prune_to or only
+// protected bullets remain, once either side is past its cap. extended is null for a lane with
+// no pair. Returns the trimmed texts with the bullets and sub-sections in archive order, or null
+// when nothing needed pruning.
 function trim(main, extended, mainCap, mainPruneTo, extCap, extPruneTo, isProtected) {
-  const mainStart = main.split("\n").length;
-  const extStart = extended != null ? extended.split("\n").length : 0;
-  const mainOver = mainStart > mainCap;
-  const extOver = extended != null && extCap != null && extStart > extCap;
+  const measure = (text) => cappedLines(text.split("\n"));
+  const mainOver = measure(main) > mainCap;
+  const extOver = extended != null && extCap != null && measure(extended) > extCap;
   if (!mainOver && !extOver) return null;
 
   const lines = main.split("\n");
@@ -51,16 +35,13 @@ function trim(main, extended, mainCap, mainPruneTo, extCap, extPruneTo, isProtec
   const bullets = [];
   const subsections = [];
   while (true) {
-    const stillMainOver = lines.length > mainPruneTo;
-    const stillExtOver = extended != null && extPruneTo != null && ext != null && ext.split("\n").length > extPruneTo;
+    const stillMainOver = cappedLines(lines) > mainPruneTo;
+    const stillExtOver = extended != null && extPruneTo != null && ext != null && measure(ext) > extPruneTo;
     if (!stillMainOver && !stillExtOver) break;
     const lifo = findSectionBounds(lines, "lifo");
     if (!lifo) break;
-    // When only extended is over cap, dropping a main bullet that has no anchor would
-    // shrink main without reducing extended at all - the prune would never converge on
-    // extended. Target the bottom-most anchored ([+]) bullet so the paired sub-section
-    // comes with it. When main is over cap, any unprotected bullet reduces main, so the
-    // anchor filter is dropped.
+    // With only extended over, a plain bullet would shrink main and never extended, so the
+    // lowest [+] bullet goes, taking its sub-section with it.
     const extOnly = !stillMainOver && stillExtOver;
     let dropIdx = -1;
     for (let i = lifo.endIdx - 1; i > lifo.startIdx; i--) {
@@ -101,7 +82,7 @@ export function archiveBullets(index, key, bullets) {
   const mainPath = resolveFile(index, key);
   const archiveDir = mainPath.replace(/\.md$/, "_ARCHIVE");
   mkdirSync(archiveDir, { recursive: true });
-  const stamp = timestamp();
+  const stamp = fileStamp();
   appendOrCreate(join(archiveDir, `${stamp}_${basename(mainPath)}`), stamp, bullets.join("\n"));
   const folderName = archiveDir.split(/[\\/]/).pop();
   console.log(`commit: archived ${bullets.length} dropped bullet(s) from ${key} into ${folderName}/${stamp}_* (move, not delete).`);
@@ -120,7 +101,7 @@ export function autoPrune(index, editedKeys, fresh) {
       mainKeys.add(key);
     }
   }
-  const stamp = timestamp();
+  const stamp = fileStamp();
   for (const key of mainKeys) {
     const size = index.sizes[key];
     if (!size?.cap) continue;
@@ -139,10 +120,8 @@ export function autoPrune(index, editedKeys, fresh) {
       isProtected,
     );
     if (!r) continue;
-    // Archive before removing from the live files - same "move, not delete" recovery-net
-    // contract as migrate-archive. A failed write leaves the over-cap content in place
-    // (a warning, never a loss), and a write failure after a good archive at worst
-    // duplicates into the recovery file, which is recoverable.
+    // The archive is written before the live files change, so a failed write leaves the content
+    // in place, and at worst it is duplicated into the recovery file.
     const archiveDir = mainPath.replace(/\.md$/, "_ARCHIVE");
     mkdirSync(archiveDir, { recursive: true });
     const mainArchive = join(archiveDir, `${stamp}_${basename(mainPath)}`);
@@ -154,6 +133,6 @@ export function autoPrune(index, editedKeys, fresh) {
     writeFileSync(mainPath, r.main, "utf8");
     if (extPath && r.extended != null) writeFileSync(extPath, r.extended, "utf8");
     const folderName = archiveDir.split(/[\\/]/).pop();
-    console.log(`commit: pruned ${r.bullets.length} entr${r.bullets.length === 1 ? "y" : "ies"} from ${key} into ${folderName}/${stamp}_* (move, not delete).`);
+    console.log(`commit: pruned ${r.bullets.length} ${plural(r.bullets.length, "entry", "entries")} from ${key} into ${folderName}/${stamp}_* (move, not delete).`);
   }
 }

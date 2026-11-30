@@ -1,15 +1,15 @@
-// privacy.mjs - flip a project between public and private tracking, the runtime mirror
-// of init's --privacy. Rewrites .gitignore (toggles the Tier B gate block, preserving
-// custom ignores and the migrate-restore tail around it), records the mode in
-// _index.json, and on a flip to public removes the now-ignored Tier B content from the
-// git index so it stops being tracked. Read-only when invoked with no --set.
+// privacy.mjs - flips a project between public and private tracking, backing the `privacy`
+// command, the runtime twin of init's --privacy. It rewrites the .gitignore gate block (custom
+// ignores kept), records the mode, and on a flip to public untracks the gated content. With no
+// --set it only reports.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { flag } from "./args.mjs";
-import { applyPrivacy, buildGitignore, hasPrivacyBlock, TIER_B_TRACKED } from "./gitignore.mjs";
+import { gitExit } from "./git.mjs";
+import { applyPrivacy, buildGitignore, hasPrivacyBlock, TIER_B_PATHS } from "./gitignore.mjs";
 import { installLog } from "./installLog.mjs";
 import { indexPath, repoRoot } from "./paths.mjs";
 
@@ -44,10 +44,9 @@ export function cmdPrivacy(index, args) {
     // Keep the auto-memory dir in the published skeleton, then untrack the gated content.
     const am = join(root, "AIDOCS", "automemory");
     if (existsSync(am)) { mkdirSync(am, { recursive: true }); writeFileSync(join(am, ".gitkeep"), "", "utf8"); }
-    untrack(root, TIER_B_TRACKED);
+    untrack(root, TIER_B_PATHS);
   }
 
-  // Record the mode in the registry (re-serialized 2-space, key order preserved).
   index.privacy = set;
   writeFileSync(indexPath(), `${JSON.stringify(index, null, 2)}\n`, "utf8");
 
@@ -56,14 +55,10 @@ export function cmdPrivacy(index, args) {
   installLog(root, `privacy: set ${set}.`);
 }
 
-// git rm --cached the Tier B paths so a flip to public stops tracking already-committed
-// content (the working tree is kept). --ignore-unmatch makes it idempotent - nothing
-// tracked yet is fine. A non-git environment is reported, not fatal: the .gitignore did
-// its job, and anything added later is ignored from the start.
+// The tier B paths untracked with the working tree kept, idempotent through --ignore-unmatch.
+// Off a repository this only reports, since the .gitignore already holds everything later.
 function untrack(root, patterns) {
-  try {
-    execFileSync("git", ["-C", root, "rev-parse", "--is-inside-work-tree"], { stdio: "ignore" });
-  } catch {
+  if (gitExit(root, ["rev-parse", "--is-inside-work-tree"]) !== 0) {
     console.log("  (not a git repo - .gitignore updated, nothing to untrack)");
     return;
   }

@@ -1,8 +1,6 @@
-// mutatorsExtended.mjs - pure mutators for the EXTENDED files (SESSION_EXTENDED /
-// MEMORY_EXTENDED). Owns the `### sub-section`-under-`## LIFO` CRUD: add (newest
-// first, placeholder-aware), drop, and replace (drop then add). A sub-section
-// heading slugifies to the anchor a main-file [+] bullet derives, so the two pair
-// without a written link. Pure - commit simulates every op, then writes.
+// mutatorsExtended.mjs - the EXTENDED files' mutations: a ### sub-section under ## LIFO added
+// (newest first), dropped, or replaced. A heading slugifies to the anchor its [+] bullet
+// derives, so the pair needs no written link. Pure, so commit simulates every op first.
 
 import { bulletExtendedAnchor, findLifoSubsectionBounds, findSectionBounds, headingFromSlug, isPlaceholderBody, slugify } from "./markdown.mjs";
 

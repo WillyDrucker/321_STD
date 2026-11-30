@@ -7,7 +7,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "bash test/fixverify.sh",
+    "test": "bash test/suite.sh",
     "doctor": "node AIDOCS/tools/engine.mjs doctor",
     "scrub": "node AIDOCS/tools/engine.mjs scrub --check"
   }

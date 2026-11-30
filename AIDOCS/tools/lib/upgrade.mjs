@@ -1,202 +1,119 @@
-// upgrade.mjs - drive the project up to the engine's manifest plus refresh the
-// engine-class paths in one pass. Reads INSTALL/engine/AIDOCS/MANIFEST.json, diffs
-// the operations against engine.operations_applied[], applies each missing op
-// through the HANDLERS dispatcher (idempotent), copies the engine-class paths into
-// the project skipping any path in customizations[], bumps engine.version from the
-// source, and writes the registry. -UpdateSync drives fetch + this + sync + doctor
-// in sequence (the run order lives in AIDOCS/SKILL/SKILL_UPDATE-SYNC.md). The copy
-// step and the pre-upgrade snapshot live in upgradeCopy.mjs.
-//
-// --dry-run gates every disk-mutating call (handler writes, the copy step, the
-// version bump's index write, the install log). Any handler that throws aborts
-// the run before the copy step, the version bump, and the index write - the
-// index write is the commit point for the upgrade's bookkeeping. Earlier
-// successful ops in the same run may have already touched files (handler writes
-// are not transactional across ops). Re-run resumes where the failure landed
-// because every op is idempotent.
+// upgrade.mjs - drives the project up to the fetched engine, backing the `upgrade` command: the
+// manifest ops the journal lacks, the engine-class copy, the auto-memory settle, the skill
+// dispatch, and the version bump, in one pass. Two-phase, as commit is: every op rehearses
+// against a copy of the registry first, and a failure stops the run before a write.
 
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { engineDriftNote } from "./gitDrift.mjs";
+import { engineDriftNote } from "./engineDrift.mjs";
+import { fetchedEngine } from "./fetchEngine.mjs";
 import { installLog } from "./installLog.mjs";
-import { indexPath, installEngineDir, repoRoot } from "./paths.mjs";
+import { customizedPaths, indexPath, repoRoot } from "./paths.mjs";
 import { reconcileRouterQuickRef } from "./routerQuickRef.mjs";
-import { migrateLegacyWatermarkKeys, reconcilePending } from "./state.mjs";
-import { flagFromFilename } from "./sync.mjs";
+import { migrateLegacyWatermarkKeys, reconcilePending, stampSynced } from "./state.mjs";
 import { syncAutoMemory } from "./syncAutoMemory.mjs";
+import { flagFromFilename, registeredSkills } from "./syncSkills.mjs";
 import { copyEngineClass, snapshotPriorEngine } from "./upgradeCopy.mjs";
 import { HANDLERS } from "./upgradeOps.mjs";
 
-export function cmdUpgrade(index, args) {
-  const root = repoRoot();
-  const source = installEngineDir();
-  const dryRun = args.includes("--dry-run");
-  const force = args.includes("--force");
+const LABEL = { applied: "APPLY", deferred: "DEFER", noop: "NO-OP" };
 
-  // Block upgrade during the reconcile window: a section_text_diff op or the engine-class
-  // copy step can overwrite an in-flight hand edit unless customizations[] was prefilled,
-  // and a graduating project may not have set those yet. Refuse, point at the right tool,
-  // and let --force punch through for manual recovery (mirrors graduate's pattern).
-  if (reconcilePending() && !force) {
-    console.error("upgrade: refusing while reconcile_pending is set. Run /321 -Update to distill first, or --force for manual recovery.");
-    process.exit(20);
-  }
+function refuse(message, notes = []) {
+  console.error(message);
+  for (const n of notes) console.error(`  ${n}`);
+  process.exit(20);
+}
 
-  if (!existsSync(source)) {
-    // Detect the common --root foot-gun: running the fetched engine from its own
-    // location (`node INSTALL/engine/AIDOCS/tools/engine.mjs upgrade`) makes repoRoot()
-    // resolve to the clone, so source becomes INSTALL/engine/INSTALL/engine - which is
-    // never going to exist. Surface the missing-flag explicitly rather than leaving the
-    // user to trace it back through paths.mjs.
-    const rootBasenameLooksLikeEngine = /[\\/]INSTALL[\\/]engine[\\/]?$/.test(root);
-    const hint = rootBasenameLooksLikeEngine
-      ? ` It looks like you ran the fetched engine without --root. Try: \`node "${root}/AIDOCS/tools/engine.mjs" upgrade --root <project-root>\` (or just \`node AIDOCS/tools/engine.mjs upgrade\` from the project root, which uses the project's own engine to drive the upstream upgrade).`
-      : "";
-    console.error(`upgrade: no fetched engine at ${source}. Run \`fetch-engine\` first.${hint}`);
-    process.exit(20);
-  }
-
-  const sourceIndexPath = join(source, "AIDOCS", "_index.json");
-  if (!existsSync(sourceIndexPath)) {
-    console.error(`upgrade: fetched engine has no _index.json at ${sourceIndexPath}`);
-    process.exit(20);
-  }
-  const sourceIndex = readJSON(sourceIndexPath);
-
-  const sourceManifestPath = join(source, "AIDOCS", "MANIFEST.json");
-  const sourceManifest = existsSync(sourceManifestPath)
-    ? readJSON(sourceManifestPath)
-    : { operations: [] };
-
-  // Project bookkeeping. Missing arrays are first-time-after-upgrade-landed, treat as empty.
-  index.engine = index.engine || {};
-  index.engine.operations_applied = index.engine.operations_applied || [];
-  index.customizations = index.customizations || [];
-
-  const applied = new Set(index.engine.operations_applied);
-  const missing = (sourceManifest.operations || []).filter((op) => !applied.has(op.name));
-
-  // Snapshot the prior engine-class state BEFORE any handler runs - a skill_delete,
-  // skill_rename, file_delete, or section_text_diff op mutates the project's engine-class
-  // surface, so a post-handler snapshot would already be missing what the rollback wants
-  // back. AIDOCS/ is gitignored under public privacy, so a bad upgrade has no git-revert
-  // path on those projects (re-fetching only gives the newer version), which makes the
-  // pre-mutation snapshot the only rollback target. Single-slot, overwritten each
-  // upgrade. Dry-run skips it - no disk mutation, no rollback need.
-  if (!dryRun) snapshotPriorEngine(root);
-
-  // Apply ops. A handler that throws is collected but does not break the loop, so the
-  // operator sees every failure at once. We abort before the copy step on any failure.
-  // A handler that returns deferred=true (the customizations[] guard on destructive ops)
-  // is NOT journaled - it stays in missing[] so the user can drop the customization and
-  // re-run to actually apply it. Without this, the skip would record as applied and the
-  // re-run would never retry.
-  const opNotes = [];
-  const counts = { applied: 0, noop: 0, deferred: 0, opSkipped: 0, failed: 0 };
+// Each missing op through its handler. A throw is collected, so one run shows every failure,
+// and a deferred op (a customizations[] skip) stays out of the journal so the next run retries.
+function runOps(missing, index, source, root, dryRun) {
+  const notes = [];
+  const counts = { applied: 0, noop: 0, deferred: 0, unsupported: 0, failed: 0 };
   for (const op of missing) {
     const handler = HANDLERS[op.type];
-    if (!handler) {
-      opNotes.push(`SKIP ${op.name} (unknown type "${op.type}", engine refresh needed)`);
-      counts.opSkipped++;
-      continue;
-    }
+    if (!handler) { notes.push(`SKIP ${op.name} (unknown type "${op.type}", engine refresh needed)`); counts.unsupported++; continue; }
     try {
       const result = handler(op, index, source, root, dryRun);
-      const label = result.applied ? "APPLY" : result.deferred ? "DEFER" : "NO-OP";
-      opNotes.push(`${label} ${op.name}: ${result.note}`);
-      if (result.applied) counts.applied++;
-      else if (result.deferred) counts.deferred++;
-      else counts.noop++;
+      const kind = result.applied ? "applied" : result.deferred ? "deferred" : "noop";
+      notes.push(`${LABEL[kind]} ${op.name}: ${result.note}`);
+      counts[kind]++;
       if (!dryRun && !result.deferred) index.engine.operations_applied.push(op.name);
     } catch (e) {
-      opNotes.push(`FAIL ${op.name}: ${e.message}`);
+      notes.push(`FAIL ${op.name}: ${e.message}`);
       counts.failed++;
     }
   }
+  return { notes, counts };
+}
 
-  // Fail-fast: any thrown handler aborts before the copy + version-bump + index-write,
-  // so a partial-state upgrade never reaches disk. Project content the prior ops touched
-  // already landed (writes are not transactional across handlers), so the operator should
-  // resolve the failures and re-run - the still-pending ops retry on the next pass.
-  if (counts.failed > 0) {
-    console.error(`upgrade${dryRun ? " (dry-run)" : ""}: ${counts.failed} operation(s) failed - aborting before copy step. Resolve and re-run.`);
-    for (const n of opNotes) console.error(`  ${n}`);
-    process.exit(20);
-  }
+export function cmdUpgrade(index, args) {
+  const root = repoRoot();
+  const dryRun = args.includes("--dry-run");
+  const tag = dryRun ? " (dry-run)" : "";
+  // An op or the copy could overwrite a hand edit the reconcile pass has in flight.
+  if (reconcilePending() && !args.includes("--force")) refuse("upgrade: refusing while reconcile_pending is set. Run /321 -Update to distill first, or --force for manual recovery.");
+  const { source, index: sourceIndex, operations } = fetchedEngine("upgrade");
 
-  const copyReport = copyEngineClass(source, root, index.customizations, index.graduated, dryRun);
+  index.engine = index.engine || {};
+  index.engine.operations_applied = index.engine.operations_applied || [];
+  index.customizations = index.customizations || [];
+  const journal = new Set(index.engine.operations_applied);
+  const missing = operations.filter((op) => !journal.has(op.name));
 
-  // Auto-memory has two homes and the copy step only reaches one. It refreshed the seed
-  // (inside the project root). The runtime the model actually loads at session start lives
-  // outside the root, so without this the corrected rules would land in the repo and change
-  // nothing the AI reads. Also reconciles the rule index rather than overwriting it, which
-  // would delete the project's pointers to its own rules.
-  const autoMemoryReport = syncAutoMemory(source, index, dryRun, { afterCopy: true });
+  // A dry run reports the rehearsal itself. A real run snapshots the engine-class state only
+  // once the rehearsal passes, before any handler writes: AIDOCS/ is gitignored on a public
+  // project, so the snapshot is its only way back.
+  const rehearsal = runOps(missing, dryRun ? index : structuredClone(index), source, root, true);
+  if (rehearsal.counts.failed > 0) refuse(`upgrade${tag}: ${rehearsal.counts.failed} operation(s) failed - nothing changed. Resolve and re-run.`, rehearsal.notes);
+  if (!dryRun) snapshotPriorEngine(root);
+  const { notes, counts } = dryRun ? rehearsal : runOps(missing, index, source, root, false);
+  // FRICTION: a write that fails mid-apply leaves the earlier ops' files in place, and the
+  // journal is never written. Every op is idempotent, so the re-run resumes.
+  if (counts.failed > 0) refuse(`upgrade: ${counts.failed} operation(s) failed while applying - the copy step did not run. Resolve and re-run.`, notes);
 
-  // Router quick-ref: the engine-class copy lands the upstream router verbatim, which
-  // may advertise -Setup or another flag this project no longer registers (graduated).
-  // Drop orphan lines so the user does not see a stale flag in the quick-ref. Pass the
-  // root only - the reconciler derives the live flag set from AIDOCS/SKILL/ on disk, so
-  // a brand-new upstream flag the project's stale dispatch does not know yet still survives.
-  const routerReport = reconcileRouterQuickRef(root, dryRun);
+  const copyReport = copyEngineClass(source, root, customizedPaths(index), index.graduated, dryRun);
+  const autoMemoryReport = syncAutoMemory(source, index, dryRun);
+  // The copy lands upstream's router verbatim, so its quick-ref may advertise a flag this
+  // project no longer registers. The live flag set comes from the bodies on disk.
+  const routerReport = reconcileRouterQuickRef(index, dryRun);
+  const priorDispatch = JSON.stringify(index.skills?.dispatch ?? {});
+  const skills = registeredSkills(index);
+  if (skills) index.skills = skills;
+  const dispatchChanged = JSON.stringify(index.skills?.dispatch ?? {}) !== priorDispatch;
 
   const oldVersion = index.engine.version || "(unset)";
   const newVersion = sourceIndex.engine?.version;
-  let versionNote = null;
-  if (newVersion && newVersion !== oldVersion) {
-    if (!dryRun) index.engine.version = newVersion;
-    versionNote = `engine.version: ${oldVersion} -> ${newVersion}`;
-  }
-
-  if (!dryRun) {
-    writeFileSync(indexPath(), `${JSON.stringify(index, null, 2)}\n`, "utf8");
-  }
-
-  // Migrate legacy state.json watermark keys (sessionupdate -> updatesession, etc). The
-  // registry rename ops moved files / buckets / sizes, but the runtime watermark keys live
-  // in state.json, outside the manifest's reach. Fold them here so a synced project sheds
-  // the dead keys. Dry-run leaves state.json untouched.
+  const versionNote = newVersion && newVersion !== oldVersion ? `engine.version: ${oldVersion} -> ${newVersion}` : null;
+  if (versionNote && !dryRun) index.engine.version = newVersion;
+  if (!dryRun) writeFileSync(indexPath(), `${JSON.stringify(index, null, 2)}\n`, "utf8");
+  // state.json's watermark keys sit outside the manifest's reach, so a legacy key folds here.
   const watermarkRenames = dryRun ? [] : migrateLegacyWatermarkKeys();
+  if (!dryRun) stampSynced();
 
-  const tag = dryRun ? " (dry-run)" : "";
-  console.log(`upgrade${tag}: ${counts.applied} applied, ${counts.noop} no-op, ${counts.deferred} deferred, ${counts.opSkipped} unsupported, ${counts.failed} failed`);
+  console.log(`upgrade${tag}: ${counts.applied} applied, ${counts.noop} no-op, ${counts.deferred} deferred, ${counts.unsupported} unsupported, ${counts.failed} failed`);
   console.log(`copy${tag}: ${copyReport.changed} changed, ${copyReport.identical} identical, ${copyReport.skipped} skipped`);
-  for (const n of opNotes) console.log(`  ${n}`);
+  for (const n of notes) console.log(`  ${n}`);
   for (const s of copyReport.skipList) console.log(`  SKIP ${s}`);
   if (autoMemoryReport) console.log(`  ${autoMemoryReport}${tag}`);
   if (versionNote) console.log(`  ${versionNote}`);
-  if (routerReport && routerReport.dropped.length > 0) {
-    console.log(`  router${tag}: pruned ${routerReport.dropped.length} stale quick-ref line(s) (${routerReport.dropped.join(", ")})`);
-  }
+  if (routerReport?.dropped.length > 0) console.log(`  router${tag}: pruned ${routerReport.dropped.length} stale quick-ref line(s) (${routerReport.dropped.join(", ")})`);
+  if (dispatchChanged) console.log(`  skills${tag}: dispatch rebuilt, ${Object.keys(index.skills.dispatch).length} registered`);
   if (watermarkRenames.length > 0) console.log(`  state${tag}: migrated legacy watermark key(s) (${watermarkRenames.join(", ")})`);
 
-  // User-facing command flag changes from skill_rename ops this upgrade applied.
-  // Without this, the user discovers their muscle-memory commands stopped working
-  // only when they try to use them - the upgrade output reports internal op names
-  // like "rename_skill_body_session_update" with no mapping to the actual flag.
-  const renamedThisRun = missing.filter((op) => op.type === "skill_rename" && index.engine.operations_applied.includes(op.name));
-  if (renamedThisRun.length > 0) {
+  // An internal op name says nothing about the flag a user types, so a renamed skill is
+  // reported as the flag change it is.
+  const renamed = missing.filter((op) => op.type === "skill_rename" && index.engine.operations_applied.includes(op.name));
+  if (renamed.length > 0) {
     console.log("");
     console.log("Command flag changes from this upgrade:");
-    for (const op of renamedThisRun) {
-      const fromFlag = flagFromFilename(op.from).flag;
-      const toFlag = op.flag_to || flagFromFilename(op.to).flag;
-      console.log(`  ${fromFlag} -> ${toFlag}`);
-    }
+    for (const op of renamed) console.log(`  ${flagFromFilename(op.from).flag} -> ${op.flag_to || flagFromFilename(op.to).flag}`);
   }
 
-  // Install log is the persistent audit trail under INSTALL/. Skip it on a graduated
-  // project because the cleanup below removes INSTALL/ wholesale (the log would be a
-  // ghost trail with no surviving home). Dry-run leaves no trail either. A failed run
-  // was already aborted above by the fail-fast process.exit(20), so reaching here is
-  // success. Cleanup is best-effort: if rmSync trips on a locked file (Windows AV,
-  // editor handle), warn and keep the success exit so the upgrade itself is honored.
   if (!dryRun) {
     const graduated = index.graduated === true;
-    if (!graduated) {
-      installLog(root, `upgrade: ${counts.applied} applied, ${counts.noop} no-op, ${counts.opSkipped} unsupported, ${copyReport.changed} changed, ${copyReport.identical} identical, ${copyReport.skipped} skipped${versionNote ? `, ${versionNote}` : ""}`);
-    }
+    // A graduated project's INSTALL/ goes with the cleanup, so its log would have no home.
+    if (!graduated) installLog(root, `upgrade: ${counts.applied} applied, ${counts.noop} no-op, ${counts.unsupported} unsupported, ${copyReport.changed} changed, ${copyReport.identical} identical, ${copyReport.skipped} skipped${versionNote ? `, ${versionNote}` : ""}`);
     try {
       cleanupInstallAfterUpgrade(root, graduated);
     } catch (e) {
@@ -204,26 +121,16 @@ export function cmdUpgrade(index, args) {
     }
   }
 
-  // A real upgrade just bumped engine.version in the working tree while HEAD still
-  // carries the old one, so this fires the commit reminder exactly when it is owed.
-  // Silent on a non-git project or one that gitignores AIDOCS (nothing to commit there).
+  // The bump just landed in the working tree while HEAD carries the old version, so the
+  // commit reminder fires exactly when it is owed.
   const driftNote = engineDriftNote(index);
   if (driftNote) console.log(`  ${driftNote}`);
 }
 
+// A graduated project's INSTALL/ existed only for this upgrade, so it all goes. Mid-onboarding,
+// the runbooks and INSTALL.log stay and only the fetched engine is removed.
 function cleanupInstallAfterUpgrade(root, graduated) {
   const installDir = join(root, "INSTALL");
   if (!existsSync(installDir)) return;
-  if (graduated) {
-    // Post-graduation: fetch-engine recreated INSTALL/ purely for the upgrade. The
-    // whole tree (engine, anything else inside) is a relic. installLog above was
-    // skipped on graduated so no audit trail dies here.
-    rmSync(installDir, { recursive: true, force: true });
-    return;
-  }
-  // Pre-graduation: leave the runbooks plus INSTALL.log, only drop the engine dir.
-  const installEngine = join(installDir, "engine");
-  if (existsSync(installEngine)) rmSync(installEngine, { recursive: true, force: true });
+  rmSync(graduated ? installDir : join(installDir, "engine"), { recursive: true, force: true });
 }
-
-function readJSON(path) { return JSON.parse(readFileSync(path, "utf8")); }

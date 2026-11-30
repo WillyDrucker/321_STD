@@ -1,26 +1,11 @@
-# 11-exposure.sh - the publish gate: doctor reads what git tracks and what it would add on
-# the next `add -A`, not what the .gitignore text promises, since an ignore rule never
-# untracks a file added before it and a new unignored file is one commit from public.
-#
-#   T125  a secret-shaped string in a tracked file is a structural failure (exit 20)
-#   T126  a privacy-gated path that is tracked anyway is reported, mode by mode
-#   T127  a user home path in a published doc is an advisory warning, a fixture path is not
-#   T130  an unignored untracked file is scanned too, a bare shell-style credential is
-#         caught, and placeholders, shell expansions and the documented example key are not
-#   T131  the dotfile gates match at any depth, and a tracked path that became a folder is
-#         skipped rather than read
-#   T128  off a repository the gate is silent, and a dash-led clone target is refused
-#   T141  a kebab-case slug is not an API key, a mixed-case sk- token is, and a
-#         .env.<name>.example is an example, not a gated .env
-#   T143  a path on exposure.skip_secret_scan skips the secret scan and nothing else, and
-#         a list git cannot resolve is reported while the scan covers every file
-#
-# Sourced after 10.
+# 18-exposure.sh - the publish gate: doctor reads what git tracks and what the next `add -A`
+# would take, never what .gitignore promises. A secret fails it, a gated path tracked anyway and
+# a home path are reported, and the example forms, slugs, and the skip list are not.
 
 echo "=== T125: a secret-shaped string in a tracked file fails doctor with exit 20 ==="
 EX="$BASE/exposure"
 EXENG="$(mk_proj "$EX" Exposure)"
-dc_git_commit "$EX"
+git_baseline "$EX"
 node "$EXENG" doctor >/dev/null 2>&1; EX0=$?
 [ "$EX0" = "0" ] && pass "a clean fresh repository passes the exposure gate" || fail "a fresh repository failed doctor (exit $EX0)"
 # Built by concatenation so this lane never trips the gate on the engine's own tree.
@@ -30,7 +15,7 @@ git -C "$EX" add NOTES.md
 EXOUT="$(node "$EXENG" doctor 2>&1)"; EX1=$?
 [ "$EX1" = "20" ] && pass "a tracked secret is a structural failure (exit 20)" || fail "doctor exit was $EX1 with a tracked secret (output: $EXOUT)"
 echo "$EXOUT" | grep -q 'NOTES.md" line 1 looks like an AWS access key' && pass "the finding names the file, the line, and the shape" || fail "finding text wrong (output: $EXOUT)"
-git -C "$EX" rm -q --cached NOTES.md; rm -f "$EX/NOTES.md"
+git -C "$EX" rm -qf --cached NOTES.md; rm -f "$EX/NOTES.md"
 printf 'API_KEY="your-key-here"\n' > "$EX/.env.example"
 git -C "$EX" add .env.example
 EXPL="$(node "$EXENG" doctor 2>&1)"; EXPLE=$?
@@ -49,7 +34,7 @@ echo "$EXG" | grep -q 'tracked an ENV doc' && fail "private mode flagged its own
 echo "$EXG" | grep -q 'tracked the code page ENV doc "AIDOCS/ENV/Exposure_ENV_CODE.md"' && pass "the code page ENV doc stays local in private mode too" || fail "tracked code page ENV doc not reported (output: $EXG)"
 echo "$EXG" | grep -q 'tracked a .env file ".env"' && pass "a tracked .env is caught in every mode" || fail "tracked .env not reported"
 echo "$EXG" | grep -q 'tracked a rule or profile' && fail "private mode flagged its own tracked rules" || pass "private mode tracks the rules and the profile without complaint"
-git -C "$EX" rm -q --cached AIDOCS/ENV/Exposure_ENV_CODE.md .env; rm -f "$EX/AIDOCS/ENV/Exposure_ENV_CODE.md" "$EX/.env"
+git -C "$EX" rm -qf --cached AIDOCS/ENV/Exposure_ENV_CODE.md .env; rm -f "$EX/AIDOCS/ENV/Exposure_ENV_CODE.md" "$EX/.env"
 node "$EXENG" privacy --set public >/dev/null 2>&1
 node "$EXENG" doctor >/dev/null 2>&1; EXP=$?
 [ "$EXP" = "0" ] && pass "privacy --set public untracked the gated content, the ENV doc included, so the gate reads clean" || fail "the public flip left gated content tracked (exit $EXP)"
@@ -58,7 +43,7 @@ EXPUB="$(node "$EXENG" doctor 2>&1)"
 echo "$EXPUB" | grep -q 'tracked a rule or profile "AIDOCS/automemory/user_name.md"' && pass "public mode reports a tracked profile" || fail "public mode missed a tracked profile (output: $EXPUB)"
 echo "$EXPUB" | grep -q 'tracked project knowledge "AIDOCS/Exposure_MEMORY.md"' && pass "public mode reports tracked project knowledge" || fail "public mode missed tracked knowledge"
 echo "$EXPUB" | grep -q 'tracked an ENV doc "AIDOCS/ENV/Exposure_ENV_DEV.md"' && pass "public mode reports a force-added ENV doc (the ignore text was right, the leak was live)" || fail "public mode missed a tracked ENV doc (output: $EXPUB)"
-git -C "$EX" rm -q --cached AIDOCS/automemory/user_name.md AIDOCS/Exposure_MEMORY.md AIDOCS/ENV/Exposure_ENV_DEV.md; rm -f "$EX/AIDOCS/ENV/Exposure_ENV_DEV.md"
+git -C "$EX" rm -qf --cached AIDOCS/automemory/user_name.md AIDOCS/Exposure_MEMORY.md AIDOCS/ENV/Exposure_ENV_DEV.md; rm -f "$EX/AIDOCS/ENV/Exposure_ENV_DEV.md"
 
 echo "=== T127: a user home path in a published doc is an advisory warning, a fixture path is not ==="
 HP="C:"'\'"Users"'\'"someone"'\'"logs"
@@ -98,12 +83,12 @@ printf '{"mcpServers":{}}\n' > "$EX/tools/.mcp.json"
 git -C "$EX" add -f tools/.mcp.json
 EXM="$(node "$EXENG" doctor 2>&1)"
 echo "$EXM" | grep -q 'tracked the MCP config "tools/.mcp.json"' && pass "a nested .mcp.json is gated like the root one, as the ignore pattern is" || fail "nested .mcp.json escaped the gate (output: $EXM)"
-git -C "$EX" rm -q --cached tools/.mcp.json; rm -rf "$EX/tools"
+git -C "$EX" rm -qf --cached tools/.mcp.json; rm -rf "$EX/tools"
 printf 'plain\n' > "$EX/SWAP.md"; git -C "$EX" add SWAP.md; rm "$EX/SWAP.md"; mkdir "$EX/SWAP.md"
 EXD="$(node "$EXENG" doctor 2>&1)"; EXDE=$?
 echo "$EXD" | grep -q "EISDIR\|fatal:" && fail "a tracked path that became a folder crashed the scan (output: $EXD)" || pass "a tracked path that became a folder is skipped, not read"
 [ "$EXDE" = "0" ] && pass "and the exit is clean" || fail "exit was $EXDE after the folder swap (output: $EXD)"
-git -C "$EX" rm -q --cached SWAP.md; rmdir "$EX/SWAP.md"
+git -C "$EX" rm -qf --cached SWAP.md; rmdir "$EX/SWAP.md"
 
 echo "=== T128: off a repository the gate is silent, and a clone target that begins with a dash is refused ==="
 NR="$BASE/exposure-norepo"
@@ -122,13 +107,13 @@ echo "$EXK" | grep -q 'SLUGS.md" line 1 looks like' && fail "a kebab slug was re
 KEY="sk-$(printf 'Ab9%.0s' $(seq 1 8))"
 printf 'OPENAI=%s\n' "$KEY" > "$EX/SLUGS.md"
 node "$EXENG" doctor 2>&1 | grep -q 'SLUGS.md" line 1 looks like an API key' && pass "a mixed-case sk- token is still a key" || fail "a real-shaped sk- token was missed"
-git -C "$EX" rm -q --cached SLUGS.md; rm -f "$EX/SLUGS.md"
+git -C "$EX" rm -qf --cached SLUGS.md; rm -f "$EX/SLUGS.md"
 printf 'TOKEN=replace-me\n' > "$EX/.env.scripts.example"
 git -C "$EX" add .env.scripts.example
 EXE="$(node "$EXENG" doctor 2>&1)"; EXEE=$?
 echo "$EXE" | grep -q 'tracked a .env file ".env.scripts.example"' && fail "a .env.<name>.example was gated as a .env file" || pass "a .env.<name>.example is an example, not a gated .env"
 [ "$EXEE" = "0" ] && pass "and the exit stays clean" || fail "exit was $EXEE with the example tracked (output: $EXE)"
-git -C "$EX" rm -q --cached .env.scripts.example; rm -f "$EX/.env.scripts.example"
+git -C "$EX" rm -qf --cached .env.scripts.example; rm -f "$EX/.env.scripts.example"
 
 echo "=== T143: a path on exposure.skip_secret_scan skips the secret scan and nothing else ==="
 setskip() { node -e 'const f=process.argv[1],fs=require("fs"),j=JSON.parse(fs.readFileSync(f));const v=process.argv[2];if(v==="-")delete j.exposure;else j.exposure={skip_secret_scan:JSON.parse(v)};fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n")' "$EX/AIDOCS/_index.json" "$1"; }
@@ -149,4 +134,4 @@ echo "$EXBAD" | grep -q 'did not resolve as git pathspecs' && pass "a list git c
 echo "$EXBAD" | grep -q 'holds an entry that is not a path glob' && pass "a non-text entry is reported and ignored" || fail "a non-text entry was silent (output: $EXBAD)"
 echo "$EXBAD" | grep -q 'page.txt" line 1 looks like an AWS access key' && pass "and the scan then covers every file" || fail "an unresolvable skip list still skipped paths (output: $EXBAD)"
 setskip -
-git -C "$EX" rm -q --cached vendor/capture/page.txt vendor/capture/.env OURS.md; rm -rf "$EX/vendor" "$EX/OURS.md"
+git -C "$EX" rm -qf --cached vendor/capture/page.txt vendor/capture/.env OURS.md; rm -rf "$EX/vendor" "$EX/OURS.md"
