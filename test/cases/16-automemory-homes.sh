@@ -185,3 +185,18 @@ KHOUT="$(node "$KHENG" upgrade 2>&1)"
 echo "$KHOUT" | grep -q "kept this project's newer feedback_naming.md" && pass "the runtime's newer body is kept" || fail "the newer runtime body was not kept (output: $KHOUT)"
 grep -q "OUR OWN HOOK" "$KHRT/MEMORY.md" && pass "the runtime index keeps the project's own line" || fail "the runtime index lost the project's line"
 grep -q "OUR OWN HOOK" "$KH/AIDOCS/automemory/MEMORY.md" && pass "the seed index takes the winning home's line" || fail "the seed index kept upstream's line for a rule the project won"
+
+echo "=== T182: a project's own sync on demand lends the seed index's words to no runtime line ==="
+# After an upgrade removes the fetched engine, the seed index is no upstream, so the runtime's
+# own line for the profile stays, and doctor reads the homes as in step.
+OD="$BASE/onDemandIndex"
+ODENG="$(mk_proj "$OD" OnDemandIndex)"
+ODRT="$BASE/onDemandIndex-runtime"; mkdir -p "$ODRT"
+set_runtime "$OD" "$ODRT"
+printf -- '---\nname: user-x\ndescription: me\n---\n\nME\n' | tee "$OD/AIDOCS/automemory/user_x.md" > "$ODRT/user_x.md"
+printf -- '- [User profile](user_x.md) - THE SEED LINE.\n' >> "$OD/AIDOCS/automemory/MEMORY.md"
+node "$ODENG" sync-automemory >/dev/null 2>&1
+grep -v "user_x.md" "$ODRT/MEMORY.md" > "$ODRT/MEMORY.tmp"; printf -- '- [Me](user_x.md) - THE RUNTIME LINE.\n' >> "$ODRT/MEMORY.tmp"; mv "$ODRT/MEMORY.tmp" "$ODRT/MEMORY.md"
+node "$ODENG" sync-automemory >/dev/null 2>&1
+grep -q "THE RUNTIME LINE" "$ODRT/MEMORY.md" && pass "the runtime keeps its own line for a project entry" || fail "the seed index's words replaced the runtime's line"
+node "$ODENG" sync-automemory --dry-run 2>&1 | grep -q "already in step" && pass "a second sync on demand has nothing left to do" || fail "the sync on demand is not idempotent"

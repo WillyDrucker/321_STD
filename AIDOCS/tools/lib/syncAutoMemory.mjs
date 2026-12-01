@@ -165,11 +165,11 @@ function reconcileIndex(current, eol, dir, shipped, hooks, additions, v) {
 // Both indexes, each in place, never a wholesale copy. A shipped rule's words are upstream's
 // hook, the seed's own line for a customized rule, and the winning home's line where the
 // project's body won (`keptFrom`, rule to home). A project rule keeps each home's own line,
-// and the other home's pointer arrives with its file. Returns the count rewritten.
+// and the other home's pointer arrives with its file. A null srcDir means no upstream.
 function reconcileIndexes(srcDir, seedDir, runtimeDir, customized, keptFrom, v) {
-  const srcIndex = join(srcDir, "MEMORY.md");
-  if (!existsSync(srcIndex)) return 0;
-  const upstream = bullets(readFileSync(srcIndex, "utf8"));
+  const srcIndex = srcDir ? join(srcDir, "MEMORY.md") : null;
+  if (srcIndex && !existsSync(srcIndex)) return 0;
+  const upstream = srcIndex ? bullets(readFileSync(srcIndex, "utf8")) : [];
   const shipped = new Set(upstream.map(linkTarget).filter(Boolean));
   const homes = [[seedDir, runtimeDir], [runtimeDir, seedDir]].filter(([dir]) => dir);
   const texts = new Map(homes.map(([dir]) => [dir, v.text(join(dir, "MEMORY.md"))]));
@@ -237,7 +237,9 @@ export function syncAutoMemory(source, index, dryRun) {
   const selfSourced = canonicalPath(srcDir) === canonicalPath(seedDir);
   const t = settleRules({ srcDir, seedDir, runtimeDir, customized, selfSourced, dryRun }, v);
   if (runtimeDir) t.mirrored += settlePlaceholder(seedDir, runtimeDir, v, notes);
-  const indexes = reconcileIndexes(srcDir, seedDir, runtimeDir, customized, t.keptFrom, v);
+  // A project's own sync on demand has no upstream, so its seed index never lends its words to
+  // the runtime's lines. The template's seed is upstream, so there it still does.
+  const indexes = reconcileIndexes(selfSourced && index.privacy !== "full" ? null : srcDir, seedDir, runtimeDir, customized, t.keptFrom, v);
   const agents = mirrorAgents(index, seedDir, v);
 
   if (t.refreshed + t.mirrored + t.promoted + indexes + t.kept.length + agents.added + agents.dropped + notes.length === 0) return null;
