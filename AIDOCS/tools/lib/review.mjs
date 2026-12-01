@@ -92,6 +92,18 @@ function engineFiles(root) {
   return out;
 }
 
+const lf = (s) => s.replace(/\r\n/g, "\n");
+
+// True when the file's body, line endings aside, is one upstream shipped at that path in any
+// commit of the checkout's history: an older upstream copy a sync wrote, a retired engine
+// file, or an edit upstream has since adopted. None of them is the project's to send.
+function shippedBefore(upstream, rel, abs) {
+  if (!upstream) return false;
+  const body = lf(readFileSync(abs, "utf8"));
+  return gitOutput(upstream, ["log", "--format=%H", "--", rel]).split("\n").filter(Boolean)
+    .some((rev) => lf(gitOutput(upstream, ["show", `${rev}:${rel}`])) === body);
+}
+
 // What a project-only file is, from its frontmatter, without attaching its body.
 function describe(abs) {
   const d = frontmatterField(readFileSync(abs, "utf8"), "description");
@@ -108,7 +120,7 @@ function collect(index, root, upstream, win) {
   const fresh = (abs) => statSync(abs).mtimeMs > win.at;
   for (const rel of engineFiles(root)) {
     const abs = join(root, rel);
-    if (!fresh(abs)) continue;
+    if (!fresh(abs) || shippedBefore(upstream, rel, abs)) continue;
     const up = upstream ? join(upstream, rel) : null;
     if ((up && !existsSync(up)) || (!up && !atBase(root, base, rel))) {
       items.push({ kind: "project file", name: rel, abs, note: describe(abs) });
@@ -123,7 +135,7 @@ function collect(index, root, upstream, win) {
   for (const n of [...new Set([...rules(seedDir), ...rules(rtDir)])].sort()) {
     const abs = [join(seedDir, n), rtDir && join(rtDir, n)].filter((p) => p && existsSync(p))
       .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
-    if (!fresh(abs)) continue;
+    if (!fresh(abs) || shippedBefore(upstream, `${AUTOMEMORY_SEED}/${n}`, abs)) continue;
     const shipped = upstream ? join(upstream, AUTOMEMORY_SEED, n) : null;
     if (!shipped || !existsSync(shipped)) { items.push({ kind: "project rule", name: n, abs, body: readFileSync(abs, "utf8") }); continue; }
     const d = diff(root, null, n, shipped, abs);

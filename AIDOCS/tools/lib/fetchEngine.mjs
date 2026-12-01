@@ -4,16 +4,17 @@
 // through the guards here.
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync, utimesSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync, statSync, utimesSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 import { flag } from "./args.mjs";
-import { gitRead } from "./git.mjs";
+import { cleanCommitTimes } from "./git.mjs";
 import { AUTOMEMORY_SEED, indexPath, installEngineDir, readJSON, repoRoot } from "./paths.mjs";
 
 // Only what an engine command reads travels: the suite runs from the source repository, the
-// user's WDDOCS are never templated, and the machine-local MCP config never leaves its machine.
-const EXCLUDE = new Set(["INSTALL", ".git", "TEMP", "node_modules", "test", "WDDOCS", ".mcp.json"]);
+// user's WDDOCS are never templated, the machine-local MCP config never leaves its machine, and
+// the review queue holds other projects' private reports.
+const EXCLUDE = new Set(["INSTALL", ".git", "TEMP", "node_modules", "test", "WDDOCS", ".mcp.json", "REVIEW"]);
 
 // The fetched engine's folder, or exit 20. Run from inside a fetched tree without --root, the
 // engine reads its own clone as the project and looks for INSTALL/engine/INSTALL/engine, so
@@ -66,6 +67,7 @@ export function cmdFetchEngine(args) {
       preserveTimestamps: true,
       filter: (p) => { const r = relative(src, p); return r === "" || !EXCLUDE.has(r.split(/[\\/]/)[0]); },
     });
+    stampRuleTimes(dest, src);
     console.log(`fetch-engine: copied ${src} -> ${dest}`);
     return;
   }
@@ -81,22 +83,17 @@ export function cmdFetchEngine(args) {
     console.error(`fetch-engine: clone failed (offline?): ${e.message}`);
     process.exit(21);
   }
-  stampRuleTimes(dest);
+  stampRuleTimes(dest, dest);
 }
 
-// A checkout stamps every file with the clone's own time, so each auto-memory rule takes the
-// time upstream last committed it instead, and the newest-wins sync reads upstream's real age.
-function stampRuleTimes(dest) {
-  try {
-    const log = gitRead(dest, ["log", "--format=@%ct", "--name-only", "--", AUTOMEMORY_SEED]);
-    const stamped = new Set();
-    let at = 0;
-    for (const line of log.split("\n")) {
-      if (line.startsWith("@")) { at = Number(line.slice(1)); continue; }
-      const rel = line.trim();
-      if (!rel || stamped.has(rel)) continue;
-      stamped.add(rel);
-      if (existsSync(join(dest, rel))) utimesSync(join(dest, rel), at, at);
-    }
-  } catch { /* best-effort: without history, upstream reads as new */ }
+// Git stamps what it writes with its own time, so each auto-memory rule the source's history
+// holds clean takes the older of its file time and its last commit, and the newest-wins sync
+// reads upstream's real age. A rule with uncommitted edits keeps its file time.
+function stampRuleTimes(dest, history) {
+  for (const [name, committed] of cleanCommitTimes(history, AUTOMEMORY_SEED)) {
+    const p = join(dest, AUTOMEMORY_SEED, name);
+    if (!existsSync(p)) continue;
+    const at = Math.min(statSync(p).mtimeMs / 1000, committed);
+    utimesSync(p, at, at);
+  }
 }

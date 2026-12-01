@@ -10,13 +10,21 @@ import { plural } from "./args.mjs";
 import { requireFetchedEngine } from "./fetchEngine.mjs";
 import { indexPath, repoRoot } from "./paths.mjs";
 
+// A project data file carries the project's name where upstream ships PROJECTNAME, read the
+// way the upgrade ops read it, so a customized DEV-AUDIT finds its upstream template.
+function upstreamPathOf(source, rel, name) {
+  const cut = rel.lastIndexOf("/") + 1;
+  const templated = name ? `${rel.slice(0, cut)}${rel.slice(cut).split(name).join("PROJECTNAME")}` : rel;
+  return [join(source, rel), join(source, templated)].find((p) => existsSync(p)) ?? join(source, rel);
+}
+
 function classify(index, source) {
   const root = repoRoot();
   const customizations = index.customizations || [];
   const identical = [], diverged = [], bothAbsent = [], localAbsent = [], upstreamAbsent = [];
   for (const rel of customizations) {
     const projectPath = join(root, rel);
-    const upstreamPath = join(source, rel);
+    const upstreamPath = upstreamPathOf(source, rel, index.project_name);
     const projectExists = existsSync(projectPath);
     const upstreamExists = existsSync(upstreamPath);
     if (!projectExists && !upstreamExists) { bothAbsent.push(rel); continue; }

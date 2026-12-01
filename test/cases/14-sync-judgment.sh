@@ -233,3 +233,16 @@ set_version "$CMP" 9.9.9
 CMPUTD="$(node "$CMPENG" compare 2>&1)"
 echo "$CMPUTD" | grep -q "up to date" && pass "compare reports up-to-date when version matches and no ops pending" || fail "no up-to-date message (output: $CMPUTD)"
 echo "$CMPUTD" | grep -q "both 9.9.9" && pass "compare prints the matched-version line" || fail "no matched-version line (output: $CMPUTD)"
+
+echo "=== T181: merge-status reads a project-named data file against upstream's PROJECTNAME template ==="
+# The ops substitute the project's name into a PROJECTNAME path, so a customized DEV-AUDIT read
+# as upstream-absent would advise dropping the very entry that shields it from section_text_diff.
+MN="$BASE/merge-named"
+MNENG="$(mk_proj "$MN" MnProj)"
+mk_src "$BASE/merge-named-src" --empty-manifest >/dev/null 2>&1
+cp "$REAL/AIDOCS/PROJECTNAME_DEV-AUDIT.md" "$BASE/merge-named-src/AIDOCS/" # a real fetch carries the template
+node "$MNENG" fetch-engine --from "$BASE/merge-named-src" >/dev/null 2>&1
+set_custom "$MN" "./AIDOCS/MnProj_DEV-AUDIT.md"
+MNOUT="$(node "$MNENG" merge-status 2>&1)"
+echo "$MNOUT" | grep -q "upstream-absent" && fail "a customized DEV-AUDIT read as upstream-absent (output: $MNOUT)" || pass "a project-named data file finds its PROJECTNAME template"
+echo "$MNOUT" | grep -q "diverged (1)" && pass "the customized DEV-AUDIT classes as diverged" || fail "the customized DEV-AUDIT is not diverged (output: $MNOUT)"

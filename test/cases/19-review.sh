@@ -90,3 +90,19 @@ node "$USENG" upgrade --dry-run >/dev/null 2>&1
 grep -q "last_synced_at" "$US/AIDOCS/tools/state.json" 2>/dev/null && fail "a dry run stamped the sync" || pass "a dry run leaves no stamp"
 node "$USENG" upgrade >/dev/null 2>&1
 grep -q "last_synced_at" "$US/AIDOCS/tools/state.json" 2>/dev/null && pass "the upgrade stamped the sync" || fail "the upgrade left no stamp"
+
+echo "=== T177: review skips a body upstream once shipped: an older rule copy and a retired engine file ==="
+RH="$BASE/rvHistory"
+RHENG="$(rv_pair "$RH" RvHistory)"
+rh_git() { git -C "$RH/321_STD" -c user.email=t@t.t -c user.name=t -c commit.gpgsign=false "$@"; }
+printf 'export const retired = 1;\n' > "$RH/321_STD/AIDOCS/tools/lib/retiredThing.mjs"
+rh_git add -A && rh_git commit -q -m shipped
+cp "$RH/321_STD/AIDOCS/automemory/feedback_naming.md" "$RH/runtime/feedback_naming.md"
+printf '\nUPSTREAM MOVED ON\n' >> "$RH/321_STD/AIDOCS/automemory/feedback_naming.md"
+rh_git rm -q AIDOCS/tools/lib/retiredThing.mjs && rh_git commit -q -am "moved on"
+printf 'export const retired = 1;\r\n' > "$RH/proj/AIDOCS/tools/lib/retiredThing.mjs"
+RHOUT="$(node "$RHENG" review 2>&1)"
+echo "$RHOUT" | grep -q "retiredThing" && fail "a retired engine file listed as the project's (output: $RHOUT)" || pass "a retired engine file upstream once shipped does not list"
+echo "$RHOUT" | grep -q "feedback_naming" && fail "an older shipped body listed as an edit (output: $RHOUT)" || pass "an older shipped rule body does not list"
+printf '\nOURS\n' >> "$RH/runtime/feedback_naming.md"
+node "$RHENG" review 2>&1 | grep -q "edited shipped rule *feedback_naming.md" && pass "a real edit to that rule still lists" || fail "a real edit to that rule stopped listing"

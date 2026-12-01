@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { engineDriftNote } from "./engineDrift.mjs";
 import { fetchedEngine } from "./fetchEngine.mjs";
 import { installLog } from "./installLog.mjs";
+import { orphansLeft } from "./orphans.mjs";
 import { customizedPaths, indexPath, repoRoot } from "./paths.mjs";
 import { reconcileRouterQuickRef } from "./routerQuickRef.mjs";
 import { migrateLegacyWatermarkKeys, reconcilePending, stampSynced } from "./state.mjs";
@@ -111,6 +112,9 @@ export function cmdUpgrade(index, args) {
   }
 
   if (!dryRun) {
+    // Read while the fetched engine is still here, since the cleanup below removes it on a
+    // graduated project. Best-effort: a failed read never fails the upgrade.
+    try { for (const l of orphansLeft(index, source) ?? []) console.log(`  ${l}`); } catch { /* best-effort */ }
     const graduated = index.graduated === true;
     // A graduated project's INSTALL/ goes with the cleanup, so its log would have no home.
     if (!graduated) installLog(root, `upgrade: ${counts.applied} applied, ${counts.noop} no-op, ${counts.unsupported} unsupported, ${copyReport.changed} changed, ${copyReport.identical} identical, ${copyReport.skipped} skipped${versionNote ? `, ${versionNote}` : ""}`);

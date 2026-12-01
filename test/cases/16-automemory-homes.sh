@@ -1,6 +1,7 @@
 # 16-automemory-homes.sh - where the rules live: init seeds both homes and a migration snapshots
-# the runtime, automemory_add reaches a missing home, a relative or escaping registry path is
-# refused, the indexes point only at real files, and the AGENTS mirror is opt-in.
+# the runtime, automemory_add reaches a missing home, a bad registry path is refused, the indexes
+# point only at real files, the settle reads line endings and git's stamps right, and the AGENTS
+# mirror is opt-in and kept in step by the sync.
 
 echo "=== T26: init seeds Claude's external memory from the seed and records auto_memory.path ==="
 SE="$BASE/seedext"
@@ -108,3 +109,79 @@ grep -q "user_name.md" "$FR/AIDOCS/automemory/MEMORY.md" && pass "a fresh projec
 echo "=== T120: doctor reports a rule-index pointer to a missing file ==="
 printf -- '- [Ghost](feedback_ghost_rule.md) - points at nothing.\n' >> "$FR/AIDOCS/automemory/MEMORY.md"
 node "$FRENG" doctor 2>&1 | grep -q 'seed rule index points at "feedback_ghost_rule.md"' && pass "a dangling seed index pointer is reported" || fail "a dangling seed index pointer went undetected"
+
+echo "=== T174: two bodies that differ only in line endings are one body to the settle ==="
+LE="$BASE/lineEnds"
+LEENG="$(mk_proj "$LE" LineEnds)"
+LERT="$BASE/lineEnds-runtime"; mkdir -p "$LERT"
+set_runtime "$LE" "$LERT"
+mk_src "$BASE/lineEnds-src" --version 9.9.9 --empty-manifest >/dev/null 2>&1
+mkdir -p "$LE/INSTALL"; cp -r "$BASE/lineEnds-src" "$LE/INSTALL/engine"
+NR=AIDOCS/automemory/feedback_naming.md
+cp "$LE/INSTALL/engine/$NR" "$LERT/feedback_naming.md"
+sed 's/$/\r/' "$LE/INSTALL/engine/$NR" > "$LE/$NR" # the seed as a CRLF checkout writes it, newer
+touch -d "2020-01-01 00:00:00" "$LE/INSTALL/engine/$NR" "$LERT/feedback_naming.md"
+LEOUT="$(node "$LEENG" upgrade 2>&1)"
+echo "$LEOUT" | grep -q "kept this project's newer" && fail "a CRLF copy of upstream's body read as a project edit (output: $LEOUT)" || pass "a body differing only in line endings is no project edit"
+node -e 'process.exit(require("fs").readFileSync(process.argv[1], "utf8").includes("\r") ? 0 : 1)' "$LERT/feedback_naming.md" && fail "the settle wrote CRs into the LF runtime" || pass "the runtime keeps its LF endings"
+
+echo "=== T175: a seed rule git rewrote reads at its last commit, so a newer upstream body still wins ==="
+GA="$BASE/gitAge"
+GAENG="$(mk_proj "$GA" GitAge)"
+reg_set "$GA" auto_memory '{"seed":"./AIDOCS/automemory","path":""}'
+printf '\nAN OLDER UPSTREAM LINE\n' >> "$GA/$NR"
+GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" GIT_AUTHOR_DATE="2020-01-01T00:00:00Z" git_baseline "$GA"
+mk_src "$BASE/gitAge-src" --version 9.9.9 --empty-manifest >/dev/null 2>&1
+mkdir -p "$GA/INSTALL"; cp -r "$BASE/gitAge-src" "$GA/INSTALL/engine"
+touch -d "2021-01-01 00:00:00" "$GA/INSTALL/engine/$NR"
+touch "$GA/$NR" # a checkout stamps the unchanged file with its own time
+GAOUT="$(node "$GAENG" upgrade --dry-run 2>&1)"
+echo "$GAOUT" | grep -q "kept this project's newer.*feedback_naming" && fail "a checkout's file time outranked a newer upstream body (output: $GAOUT)" || pass "a clean seed rule reads at its last commit"
+echo "$GAOUT" | grep -q "upstream rule(s) refreshed in the seed" && pass "the newer upstream body refreshes the seed" || fail "the newer upstream body did not refresh the seed (output: $GAOUT)"
+
+echo "=== T176: with the AGENTS mirror on, the sync adds a new rule's pointer and drops a gone one ==="
+MR="$BASE/mirrorSync"
+MRENG="$(mk_proj "$MR" MirrorSync)"
+reg_set "$MR" auto_memory '{"seed":"./AIDOCS/automemory","path":"","agents_mirror":true}'
+{ printf '\n## Hard rules\n\n'; grep '^- ' "$MR/AIDOCS/automemory/MEMORY.md" | grep -v "feedback_naming.md"; printf -- '- [Ghost](feedback_ghost_rule.md) - gone upstream.\n\nAfter the mirror.\n'; } >> "$MR/AGENTS.md"
+MROUT="$(node "$MRENG" sync-automemory 2>&1)"
+echo "$MROUT" | grep -q "the AGENTS mirror gained 1 pointer(s) and dropped 1" && pass "the sync reports the mirror's change" || fail "no mirror report (output: $MROUT)"
+grep -q "](feedback_naming.md)" "$MR/AGENTS.md" && pass "the new rule's pointer joined the mirror" || fail "the new rule's pointer is missing"
+grep -q "feedback_ghost_rule.md" "$MR/AGENTS.md" && fail "the gone rule's pointer stayed" || pass "the gone rule's pointer left"
+tail -1 "$MR/AGENTS.md" | grep -q "After the mirror." && pass "the text after the mirror stays in place" || fail "the text after the mirror moved"
+node "$MRENG" doctor 2>&1 | grep -q "has no AGENTS pointer\|has no rule file" && fail "doctor still reads the mirror out of step" || pass "doctor reads the mirror as complete"
+
+echo "=== T179: the index reconcile works in place: a title, a note and headings stay, lines update where they stand ==="
+IX="$BASE/indexInPlace"
+IXENG="$(mk_proj "$IX" IndexInPlace)"
+IXRT="$BASE/indexInPlace-runtime"; mkdir -p "$IXRT"
+set_runtime "$IX" "$IXRT"
+mk_src "$BASE/indexInPlace-src" --version 9.9.9 --empty-manifest >/dev/null 2>&1
+mkdir -p "$IX/INSTALL"; cp -r "$BASE/indexInPlace-src" "$IX/INSTALL/engine"
+for r in feedback_code_comments feedback_lean_docs feedback_loop_arming; do cp "$IX/INSTALL/engine/AIDOCS/automemory/$r.md" "$IXRT/"; done
+printf -- '---\nname: project-mine\ndescription: ours\n---\n\nOURS\n' > "$IXRT/project_mine.md"
+# One upstream rule filed among the project's own, as a project may, must not pull new ones there.
+printf -- '# Memory Index\n\nKeep these lean.\n\n## Shared\n\n- [Code comments](feedback_code_comments.md) - AN OLD HOOK.\n- [Lean docs](feedback_lean_docs.md) - lean.\n\n## Ours\n\n- [Mine](project_mine.md) - our own rule.\n- [Loop arming](feedback_loop_arming.md) - filed here by us.\n' > "$IXRT/MEMORY.md"
+node "$IXENG" upgrade >/dev/null 2>&1
+IXLOST=""
+for kept in "# Memory Index" "Keep these lean." "## Shared" "## Ours" "our own rule."; do grep -qF "$kept" "$IXRT/MEMORY.md" || IXLOST="$IXLOST [$kept]"; done
+[ -z "$IXLOST" ] && pass "the title, the note, both headings and the project's line stay" || fail "the reconcile dropped:$IXLOST"
+grep -q "AN OLD HOOK" "$IXRT/MEMORY.md" && fail "a shipped rule's line kept its stale words" || pass "a shipped rule's line takes upstream's words"
+IXNEW="$(grep -n "feedback_naming.md" "$IXRT/MEMORY.md" | cut -d: -f1)"; IXOURS="$(grep -n "^## Ours" "$IXRT/MEMORY.md" | cut -d: -f1)"
+[ -n "$IXNEW" ] && [ "$IXNEW" -lt "$IXOURS" ] && pass "a new shipped pointer joins the shipped ones, above the project's heading" || fail "the new shipped pointer landed at line '$IXNEW', heading at '$IXOURS'"
+
+echo "=== T180: a rule whose project body won keeps its winning home's index line in both homes ==="
+KH="$BASE/keptHook"
+KHENG="$(mk_proj "$KH" KeptHook)"
+KHRT="$BASE/keptHook-runtime"; mkdir -p "$KHRT"
+set_runtime "$KH" "$KHRT"
+mk_src "$BASE/keptHook-src" --version 9.9.9 --empty-manifest >/dev/null 2>&1
+mkdir -p "$KH/INSTALL"; cp -r "$BASE/keptHook-src" "$KH/INSTALL/engine"
+touch -d "2020-01-01 00:00:00" "$KH/INSTALL/engine/$NR"
+{ cat "$KH/INSTALL/engine/$NR"; printf '\nOUR NEWER LINE\n'; } > "$KHRT/feedback_naming.md"
+grep -v "feedback_naming.md" "$KH/AIDOCS/automemory/MEMORY.md" > "$KHRT/MEMORY.md"
+printf -- '- [Naming](feedback_naming.md) - OUR OWN HOOK.\n' >> "$KHRT/MEMORY.md"
+KHOUT="$(node "$KHENG" upgrade 2>&1)"
+echo "$KHOUT" | grep -q "kept this project's newer feedback_naming.md" && pass "the runtime's newer body is kept" || fail "the newer runtime body was not kept (output: $KHOUT)"
+grep -q "OUR OWN HOOK" "$KHRT/MEMORY.md" && pass "the runtime index keeps the project's own line" || fail "the runtime index lost the project's line"
+grep -q "OUR OWN HOOK" "$KH/AIDOCS/automemory/MEMORY.md" && pass "the seed index takes the winning home's line" || fail "the seed index kept upstream's line for a rule the project won"

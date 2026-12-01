@@ -230,16 +230,18 @@ node "$WMKENG" fetch-engine --from "$WMKSRC" >/dev/null 2>&1
 WMKOUT2="$(node "$WMKENG" upgrade 2>&1)"
 echo "$WMKOUT2" | grep -q "migrated legacy watermark key" && fail "second upgrade still reports a watermark migration (not idempotent)" || pass "second upgrade no-ops the watermark migration (idempotent)"
 
-echo "=== T139: a local fetch carries only what an engine command reads, never the user's docs or the machine-local MCP config ==="
+echo "=== T139: a local fetch carries only what an engine command reads, never the user's docs, the MCP config or the review queue ==="
 FX="$BASE/fetchscope"
 FXENG="$(mk_proj "$FX" FetchScope)"
 FXSRC="$BASE/fetchscopesrc"
 mk_src "$FXSRC" --empty-manifest
-mkdir -p "$FXSRC/WDDOCS"; printf 'local status\n' > "$FXSRC/WDDOCS/SESSION_HANDOFF.md"; printf '{}\n' > "$FXSRC/.mcp.json"
+mkdir -p "$FXSRC/WDDOCS" "$FXSRC/REVIEW"; printf 'local status\n' > "$FXSRC/WDDOCS/SESSION_HANDOFF.md"; printf '{}\n' > "$FXSRC/.mcp.json"
+printf 'another project, private\n' > "$FXSRC/REVIEW/x_REVIEW.md"
 node "$FXENG" fetch-engine --from "$FXSRC" >/dev/null 2>&1; FXE=$?
 [ "$FXE" = "0" ] && [ -f "$FX/INSTALL/engine/AIDOCS/tools/engine.mjs" ] && pass "the fetch lands the engine" || fail "fetch-engine failed or landed no engine (exit $FXE)"
 [ ! -e "$FX/INSTALL/engine/WDDOCS" ] && pass "WDDOCS stays behind" || fail "the user's docs travelled into INSTALL/engine"
 [ ! -e "$FX/INSTALL/engine/.mcp.json" ] && pass "the MCP config stays behind" || fail "the machine-local MCP config travelled into INSTALL/engine"
+[ ! -e "$FX/INSTALL/engine/REVIEW" ] && pass "the review queue stays behind" || fail "other projects' review reports travelled into INSTALL/engine"
 
 echo "=== T171: an upgrade that ships a new skill body registers it, with no sync-skills after ==="
 NB="$BASE/newbody"
@@ -253,3 +255,14 @@ echo "$NBOUT" | grep -q "skills: dispatch rebuilt" && pass "the upgrade reports 
 [ "$(reg_get "$NB" skills.dispatch.extra.description)" = "A skill upstream just shipped." ] && pass "the new body is registered with its description" || fail "the new body is not in the dispatch"
 node "$NBENG" route -Extra >/dev/null 2>&1 && pass "route resolves the new flag at once" || fail "route does not resolve the new flag"
 node "$NBENG" doctor 2>&1 | grep -q "is not registered" && fail "doctor reports an unregistered body after the upgrade" || pass "doctor reads the dispatch in step"
+
+echo "=== T178: an upgrade names the orphans it leaves while the fetched engine is still there ==="
+OL="$BASE/orphansLeft"
+OLENG="$(mk_proj "$OL" OrphansLeft)"
+printf 'export const dead = 1;\n' > "$OL/AIDOCS/tools/lib/deadModule.mjs"
+mk_src "$BASE/orphansLeft-src" --version 9.9.9 --empty-manifest >/dev/null 2>&1
+mkdir -p "$OL/INSTALL"; cp -r "$BASE/orphansLeft-src" "$OL/INSTALL/engine"
+OLOUT="$(node "$OLENG" upgrade 2>&1)"
+echo "$OLOUT" | grep -q "orphans left after the upgrade" && pass "the upgrade reports the orphans it leaves" || fail "no orphans report (output: $OLOUT)"
+echo "$OLOUT" | grep -q "safe: AIDOCS/tools/lib/deadModule.mjs" && pass "the dead module is named in the safe class" || fail "the dead module was not named (output: $OLOUT)"
+[ -f "$OL/AIDOCS/tools/lib/deadModule.mjs" ] && pass "the upgrade reports and never drops" || fail "the upgrade dropped an orphan on its own"

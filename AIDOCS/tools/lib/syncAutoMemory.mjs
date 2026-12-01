@@ -6,6 +6,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
+import { cleanCommitTimes } from "./git.mjs";
 import { AUTOMEMORY_SEED, autoMemoryRuntime, autoMemorySeed, canonicalPath, customizedPaths, fromRoot, installEngineDir, isContained, PROFILE_FILE, RULE_FILE, repoRoot } from "./paths.mjs";
 
 const PLACEHOLDER_PROFILE = "user_name.md";
@@ -21,16 +22,23 @@ function bullets(md) {
   return md.split(/\r?\n/).filter((l) => l.trim().startsWith("- "));
 }
 
-// Every read and write of the homes goes through this view. A dry run writes nothing, so it
-// records each write, body and time, and later steps read those records, which keeps its
-// counts equal to the real run's. A copy carries the source's time, so a body keeps the
-// moment it was written in every home it reaches and the next comparison reads its age.
-function makeView(dryRun) {
+const lf = (s) => s.replace(/\r\n/g, "\n");
+
+// Every read and write of the homes goes through this view. A dry run records each write,
+// body and time, so later steps read them and its counts equal the real run's. A copy keeps
+// the source's time, and a seed file git holds clean reads no newer than its last commit
+// (`committed`), since git stamps what it writes with its own time.
+function makeView(dryRun, committed) {
   const over = new Map(); // absolute path -> { text, at } | { gone: true }
   const key = (p) => resolve(p);
   const has = (p) => { const o = over.get(key(p)); return o ? !o.gone : existsSync(p); };
   const text = (p) => { const o = over.get(key(p)); if (o) return o.gone ? "" : o.text; return existsSync(p) ? readFileSync(p, "utf8") : ""; };
-  const at = (p) => { const o = over.get(key(p)); if (o) return o.at ?? 0; return existsSync(p) ? statSync(p).mtimeMs : 0; };
+  const at = (p) => {
+    const o = over.get(key(p));
+    if (o) return o.at ?? 0;
+    if (!existsSync(p)) return 0;
+    return Math.min(statSync(p).mtimeMs, committed.get(key(p)) ?? Infinity);
+  };
   const list = (dir) => {
     const names = new Set(dir && existsSync(dir) ? readdirSync(dir) : []);
     for (const [p, o] of over) {
@@ -40,16 +48,21 @@ function makeView(dryRun) {
     }
     return [...names];
   };
+  // A body keeps the line endings its destination already uses, so a CRLF checkout never puts
+  // CRs into an LF runtime and two bodies that differ only in endings are the same body.
+  const endings = (to) => ((has(to) ? text(to) : text(join(dirname(to), "MEMORY.md"))).includes("\r\n") ? "\r\n" : "\n");
   return {
     has, text, at, list,
-    same: (a, b) => has(a) && has(b) && text(a) === text(b),
+    same: (a, b) => has(a) && has(b) && lf(text(a)) === lf(text(b)),
     copy: (from, to) => {
       const t = at(from);
-      if (dryRun) { over.set(key(to), { text: text(from), at: t }); return; }
-      copyFileSync(from, to);
+      const body = lf(text(from)).replace(/\n/g, endings(to));
+      if (dryRun) { over.set(key(to), { text: body, at: t }); return; }
+      writeFileSync(to, body, "utf8");
       utimesSync(to, t / 1000, t / 1000);
+      committed.delete(key(to));
     },
-    write: (to, t) => { if (dryRun) over.set(key(to), { text: t, at: Date.now() }); else writeFileSync(to, t, "utf8"); },
+    write: (to, t) => { if (dryRun) over.set(key(to), { text: t, at: Date.now() }); else { writeFileSync(to, t, "utf8"); committed.delete(key(to)); } },
     remove: (p) => { if (dryRun) over.set(key(p), { gone: true }); else rmSync(p, { force: true }); },
   };
 }
@@ -68,7 +81,7 @@ function snapshotRuntimeFile(name, path) {
 // unless the rule is customized or the seed itself is upstream (a sync run on demand). A tie
 // keeps the project's body, since an overwrite is the one move that can lose an edit.
 function settleRules({ srcDir, seedDir, runtimeDir, customized, selfSourced, dryRun }, v) {
-  const tally = { refreshed: 0, mirrored: 0, promoted: 0, replaced: [], kept: [] };
+  const tally = { refreshed: 0, mirrored: 0, promoted: 0, replaced: [], kept: [], keptFrom: new Map() };
   const own = (dir) => v.list(dir).filter((n) => RULE_FILE.test(n) || (PROFILE_FILE.test(n) && n !== PLACEHOLDER_PROFILE));
   const shipped = selfSourced ? [] : v.list(srcDir).filter((n) => RULE_FILE.test(n));
   for (const n of [...new Set([...shipped, ...own(seedDir), ...own(runtimeDir)])].sort()) {
@@ -78,7 +91,7 @@ function settleRules({ srcDir, seedDir, runtimeDir, customized, selfSourced, dry
     const project = [seed, rt].filter((p) => p && v.has(p)).sort((a, b) => v.at(b) - v.at(a))[0] ?? null;
     const winner = up && (!project || v.at(up) > v.at(project)) ? up : project;
     if (!winner) continue;
-    if (up && winner === project && !v.same(up, project)) tally.kept.push(n);
+    if (up && winner === project && !v.same(up, project)) { tally.kept.push(n); tally.keptFrom.set(n, project === seed ? seedDir : runtimeDir); }
     if (!v.same(winner, seed)) {
       v.copy(winner, seed);
       if (winner === up) tally.refreshed++; else tally.promoted++;
@@ -106,46 +119,99 @@ function settlePlaceholder(seedDir, runtimeDir, v, notes) {
   return 0;
 }
 
-// An index in upstream order (upstream's hook text, or the project's own line for a rule
-// whose project body won), then the project's lines, from this home and from the other home
-// whose file now sits here. Deduped by target, nothing dropped. An upstream pointer whose
-// target is absent is left out, so a renamed placeholder profile never leaves a stray line.
-function reconcileIndex(upstreamMd, ownMd, otherMd, eol, dir, ownHooks, v) {
-  const here = (l) => { const t = linkTarget(l); return !t || v.has(join(dir, t)); };
-  const upstream = bullets(upstreamMd).filter(here).map((l) => ownHooks.get(linkTarget(l)) ?? l);
-  const shipped = new Set(bullets(upstreamMd).map(linkTarget).filter(Boolean));
-  const seen = new Set();
-  const own = [];
-  const take = (line, mustExist) => {
-    const t = linkTarget(line);
-    if (!t || shipped.has(t) || seen.has(t) || (mustExist && !here(line))) return;
-    seen.add(t);
-    own.push(line);
-  };
-  for (const line of bullets(ownMd)) take(line, false);
-  for (const line of bullets(otherMd)) take(line, true);
-  return [...upstream, ...own].join(eol) + eol;
+const pointerIn = (line) => (line.trim().startsWith("- ") ? linkTarget(line) : null);
+
+// Where a pointer new to an index lands: after the last pointer like it in the section (the
+// run between headings) holding the most of them, alike first by kind and prefix, then prefix,
+// then kind. So a new upstream rule joins the section where the project keeps upstream's rules,
+// even when the project filed one of them among its own.
+function placeFor(out, t, shipped) {
+  const prefix = (n) => n.split("_")[0];
+  const sections = [[]];
+  out.forEach((l, i) => { if (/^\s*#/.test(l)) sections.push([]); else if (pointerIn(l)) sections.at(-1).push([i, pointerIn(l)]); });
+  const alike = [(u) => shipped.has(u) === shipped.has(t) && prefix(u) === prefix(t), (u) => prefix(u) === prefix(t), (u) => shipped.has(u) === shipped.has(t)];
+  for (const like of alike) {
+    const best = sections.map((s) => s.filter(([, u]) => like(u))).reduce((a, b) => (b.length > a.length ? b : a));
+    if (best.length) return best.at(-1)[0] + 1;
+  }
+  return out.length;
 }
 
-// Both indexes, never a wholesale copy, which would delete the project's pointers to its own
-// rules. Returns the count rewritten.
-function reconcileIndexes(srcDir, seedDir, runtimeDir, projectWon, v) {
+// One index reconciled in place, so the title, notes and headings a project wrote stay where
+// it wrote them. A pointer takes the words `hooks` gives its rule, a shipped pointer whose file
+// left this home goes, and a pointer new here lands where placeFor puts it. Deduped by
+// target. A project pointer is never dropped.
+function reconcileIndex(current, eol, dir, shipped, hooks, additions, v) {
+  const lines = current.split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  const seen = new Set();
+  const out = [];
+  for (const line of lines) {
+    const t = pointerIn(line);
+    if (!t) { out.push(line); continue; }
+    if (seen.has(t) || (shipped.has(t) && !v.has(join(dir, t)))) continue;
+    seen.add(t);
+    out.push(hooks.get(t) ?? line);
+  }
+  for (const line of additions) {
+    const t = pointerIn(line);
+    if (!t || seen.has(t) || !v.has(join(dir, t))) continue;
+    seen.add(t);
+    out.splice(placeFor(out, t, shipped), 0, hooks.get(t) ?? line);
+  }
+  return out.join(eol) + eol;
+}
+
+// Both indexes, each in place, never a wholesale copy. A shipped rule's words are upstream's
+// hook, the seed's own line for a customized rule, and the winning home's line where the
+// project's body won (`keptFrom`, rule to home). A project rule keeps each home's own line,
+// and the other home's pointer arrives with its file. Returns the count rewritten.
+function reconcileIndexes(srcDir, seedDir, runtimeDir, customized, keptFrom, v) {
   const srcIndex = join(srcDir, "MEMORY.md");
   if (!existsSync(srcIndex)) return 0;
-  const upstreamMd = readFileSync(srcIndex, "utf8");
-  const ownHooks = new Map(bullets(v.text(join(seedDir, "MEMORY.md"))).filter((l) => projectWon.has(linkTarget(l))).map((l) => [linkTarget(l), l]));
+  const upstream = bullets(readFileSync(srcIndex, "utf8"));
+  const shipped = new Set(upstream.map(linkTarget).filter(Boolean));
+  const homes = [[seedDir, runtimeDir], [runtimeDir, seedDir]].filter(([dir]) => dir);
+  const texts = new Map(homes.map(([dir]) => [dir, v.text(join(dir, "MEMORY.md"))]));
+  const lineIn = (dir, t) => (dir && texts.has(dir) ? bullets(texts.get(dir)).find((l) => linkTarget(l) === t) : undefined);
+  const hooks = new Map(upstream.map((l) => [linkTarget(l), l]));
+  for (const t of shipped) {
+    const home = customized.has(t) ? seedDir : keptFrom.get(t);
+    const own = home ? (lineIn(home, t) ?? lineIn(seedDir, t) ?? lineIn(runtimeDir, t)) : undefined;
+    if (own) hooks.set(t, own);
+  }
   let rewritten = 0;
-  for (const [dir, other] of [[seedDir, runtimeDir], [runtimeDir, seedDir]]) {
-    if (!dir) continue;
-    const target = join(dir, "MEMORY.md");
-    const current = v.text(target);
+  for (const [dir, other] of homes) {
+    const current = texts.get(dir);
     const eol = current.includes("\r\n") ? "\r\n" : "\n"; // do not churn a CRLF project
-    const next = reconcileIndex(upstreamMd, current, other ? v.text(join(other, "MEMORY.md")) : "", eol, dir, ownHooks, v);
+    const next = reconcileIndex(current, eol, dir, shipped, hooks, [...upstream, ...bullets(texts.get(other) ?? "")], v);
     if (next === current) continue;
-    v.write(target, next);
+    v.write(join(dir, "MEMORY.md"), next);
     rewritten++;
   }
   return rewritten;
+}
+
+// With auto_memory.agents_mirror on, AGENTS.md lists every seed rule for a model that cannot
+// load Claude's memory. A new rule's pointer goes after the mirror's last one, in the seed
+// index's words, and a pointer to a rule that left goes. The sync adds the rules, so it keeps
+// the mirror. A mirror with no pointer yet has no place to grow, which doctor names.
+function mirrorAgents(index, seedDir, v) {
+  const rel = index.paths?.agents_md;
+  if (index.auto_memory?.agents_mirror !== true || !rel || !v.has(fromRoot(rel))) return { added: 0, dropped: 0 };
+  const md = v.text(fromRoot(rel));
+  const lines = md.split(/\r?\n/);
+  const pointer = (l) => { const t = l.trim().startsWith("- ") ? linkTarget(l) : null; return t && !t.includes("/") && (RULE_FILE.test(t) || PROFILE_FILE.test(t)) ? t : null; };
+  const mirror = lines.map((l, i) => (pointer(l) ? i : -1)).filter((i) => i >= 0);
+  if (mirror.length === 0) return { added: 0, dropped: 0 };
+  const linked = new Set(mirror.map((i) => pointer(lines[i])));
+  const add = bullets(v.text(join(seedDir, "MEMORY.md"))).filter((l) => { const t = pointer(l); return t && !linked.has(t) && v.has(join(seedDir, t)); });
+  const gone = new Set(mirror.filter((i) => !v.has(join(seedDir, pointer(lines[i])))));
+  if (add.length === 0 && gone.size === 0) return { added: 0, dropped: 0 };
+  const last = mirror[mirror.length - 1];
+  const next = lines.flatMap((l, i) => [...(gone.has(i) ? [] : [l]), ...(i === last ? add : [])]);
+  v.write(fromRoot(rel), next.join(md.includes("\r\n") ? "\r\n" : "\n"));
+  return { added: add.length, dropped: gone.size };
 }
 
 // Returns a report for the caller's output, or null when there was nothing to do. `source` is
@@ -159,7 +225,8 @@ export function syncAutoMemory(source, index, dryRun) {
   // A registry value is data. One with a ".." in it would read and write another tree.
   if (!isContained(repoRoot(), seedDir)) return `auto-memory: auto_memory.seed "${seedRel}" escapes the project root, refusing to sync`;
 
-  const v = makeView(dryRun);
+  const committed = new Map([...cleanCommitTimes(repoRoot(), seedRel)].map(([name, sec]) => [resolve(join(seedDir, name)), sec * 1000]));
+  const v = makeView(dryRun, committed);
   const notes = [];
   const pathRef = index.auto_memory?.path;
   const runtimeDir = autoMemoryRuntime(index);
@@ -170,11 +237,13 @@ export function syncAutoMemory(source, index, dryRun) {
   const selfSourced = canonicalPath(srcDir) === canonicalPath(seedDir);
   const t = settleRules({ srcDir, seedDir, runtimeDir, customized, selfSourced, dryRun }, v);
   if (runtimeDir) t.mirrored += settlePlaceholder(seedDir, runtimeDir, v, notes);
-  const indexes = reconcileIndexes(srcDir, seedDir, runtimeDir, new Set([...customized, ...t.kept]), v);
+  const indexes = reconcileIndexes(srcDir, seedDir, runtimeDir, customized, t.keptFrom, v);
+  const agents = mirrorAgents(index, seedDir, v);
 
-  if (t.refreshed + t.mirrored + t.promoted + indexes + t.kept.length + notes.length === 0) return null;
+  if (t.refreshed + t.mirrored + t.promoted + indexes + t.kept.length + agents.added + agents.dropped + notes.length === 0) return null;
   const lines = [`auto-memory: ${t.mirrored} rule(s) mirrored to runtime, ${t.promoted} promoted to the seed, ${indexes} index(es) reconciled`];
   if (t.refreshed) lines.push(`  auto-memory: ${t.refreshed} upstream rule(s) refreshed in the seed at ${seedRel}`);
+  if (agents.added + agents.dropped) lines.push(`  auto-memory: the AGENTS mirror gained ${agents.added} pointer(s) and dropped ${agents.dropped}`);
   if (t.replaced.length) lines.push(`  auto-memory: newer bodies replaced the runtime's ${t.replaced.join(", ")} (prior bodies are in the pre-upgrade snapshot)`);
   if (t.kept.length) lines.push(`  auto-memory: kept this project's newer ${t.kept.join(", ")} over upstream's (/321 -UpdateReview sends them upstream)`);
   for (const n of notes) lines.push(`  auto-memory: ${n}`);

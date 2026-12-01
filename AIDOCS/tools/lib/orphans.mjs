@@ -59,7 +59,7 @@ function listAutoMemoryFiles(root, seedRel) {
   return out;
 }
 
-function classify(index, source) {
+export function classifyOrphans(index, source) {
   const root = repoRoot();
   const customizations = customizedPaths(index);
   // A project may keep its seed elsewhere. Upstream always ships the canonical folder.
@@ -116,8 +116,17 @@ function liveImportedEngineFiles(root) {
   return live;
 }
 
+// The orphans an upgrade leaves, one line per class, read while the fetched engine is still
+// there, since a graduated project's upgrade removes it. Null when none are left.
+export function orphansLeft(index, source) {
+  const r = classifyOrphans(index, source);
+  const groups = [["safe", r.safe], ["live-import", r.liveHeld], ["review-skill", r.reviewSkill], ["review-automemory", r.reviewAuto]].filter(([, list]) => list.length > 0);
+  if (groups.length === 0) return null;
+  return [`orphans left after the upgrade (\`orphans\` explains each class, after a fresh \`fetch-engine\`):`, ...groups.map(([name, list]) => `  ${name}: ${list.join(", ")}`)];
+}
+
 export function cmdOrphans(index, args = []) {
-  const result = classify(index, requireFetchedEngine("orphans"));
+  const result = classifyOrphans(index, requireFetchedEngine("orphans"));
   const { safe, liveHeld, reviewSkill, reviewAuto } = result;
   const autoDrop = args.includes("--auto-drop-safe");
   const total = safe.length + liveHeld.length + reviewSkill.length + reviewAuto.length;
