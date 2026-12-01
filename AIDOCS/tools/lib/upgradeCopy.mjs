@@ -6,7 +6,20 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { AUTOMEMORY_SEED, ENGINE_CLASS } from "./paths.mjs";
+import { AUTOMEMORY_SEED, ENGINE_CLASS, ROUTER } from "./paths.mjs";
+import { pruneQuickRef } from "./routerQuickRef.mjs";
+import { flagFromFilename } from "./syncSkills.mjs";
+
+const SETUP_BODY = "AIDOCS/SKILL/SKILL_SETUP.md";
+
+// The flags of the skill bodies the copy leaves behind: upstream's and the project's own,
+// less the setup body a graduated project never keeps.
+function liveFlagsAfterCopy(source, root, graduated) {
+  const bodies = (dir) => (existsSync(dir) ? readdirSync(dir).filter((n) => /^SKILL_.+\.md$/.test(n)) : []);
+  const names = new Set([...bodies(join(source, "AIDOCS", "SKILL")), ...bodies(join(root, "AIDOCS", "SKILL"))]);
+  if (graduated) names.delete("SKILL_SETUP.md");
+  return new Set([...names].map((n) => flagFromFilename(n).flag));
+}
 
 // The engine-class paths copied to TEMP/engine-backup-pre-upgrade/ before anything changes them,
 // the only way back on a public project, where AIDOCS/ is gitignored. One slot, so the newest
@@ -29,10 +42,10 @@ export function snapshotPriorEngine(root) {
 }
 
 // Replaces each engine-class file that differs from the source, outside customizations[].
-// A graduated project drops SKILL_SETUP.md if a source copy lands. dryRun counts what
-// would copy without writing.
+// A graduated project never takes SKILL_SETUP.md, and a router that differs only by the lines
+// the prune drops again counts as identical, so the counts are net. dryRun writes nothing.
 export function copyEngineClass(source, root, skip, graduated, dryRun) {
-  const counters = { changed: 0, identical: 0, skipped: 0, skipList: [] };
+  const counters = { changed: 0, identical: 0, skipped: 0, skipList: [], graduated, live: liveFlagsAfterCopy(source, root, graduated) };
 
   for (const rel of ENGINE_CLASS) {
     // Rules move through the auto-memory sync, where the newer body wins. A copy here
@@ -77,9 +90,10 @@ function copyFile(srcFile, dstFile, relPath, skip, counters, dryRun) {
     counters.skipped++;
     return;
   }
+  if (counters.graduated && relPath === SETUP_BODY) return;
   // A byte-identical file is left alone and counted apart, so a same-version sweep reads
   // "0 changed" and an unlisted hand edit the copy replaces shows as a change.
-  if (sameContent(srcFile, dstFile)) {
+  if (sameContent(srcFile, dstFile) || (relPath === ROUTER && samePruned(srcFile, dstFile, counters.live))) {
     counters.identical++;
     return;
   }
@@ -89,6 +103,15 @@ function copyFile(srcFile, dstFile, relPath, skip, counters, dryRun) {
     cpSync(srcFile, dstFile);
   }
   counters.changed++;
+}
+
+// Upstream's router once pruned to the flags left live reads the same as the project's.
+function samePruned(src, dst, live) {
+  try {
+    return pruneQuickRef(readFileSync(src, "utf8"), live).text === readFileSync(dst, "utf8");
+  } catch {
+    return false;
+  }
 }
 
 // Byte-equal, or false when either side is missing or unreadable, which copies.

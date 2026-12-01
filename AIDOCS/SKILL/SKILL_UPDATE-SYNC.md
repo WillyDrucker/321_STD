@@ -139,12 +139,12 @@ After operations, the engine-class paths copy from `INSTALL/engine` into the pro
 
 A file in any of these is replaced if:
 - It exists in `INSTALL/engine/<same path>`, AND
-- It differs from the project's copy (a byte-identical file is left alone and counted apart), AND
+- It differs from the project's copy (a byte-identical file is left alone and counted apart, and so is a router that reads the same once pruned to the project's live flags), AND
 - Its project-relative path is NOT listed in `customizations[]`.
 
-**Auto-memory is settled, never copied.** A rule lives in three homes: upstream's shipped rules, the seed in the repo (`auto_memory.seed`), and the runtime the model loads (`auto_memory.path`, outside the project root). After the copy the upgrade compares each rule across the homes, and the newest body wins wherever it lives, so a project's newer edit is never overwritten by an older upstream one. A rule listed in `customizations[]` keeps the project's body. A runtime body that gets replaced lands in the pre-upgrade snapshot, and a rule the project wrote in the runtime is promoted into the seed with its index pointer. The project owns its rule index (`MEMORY.md`, reconciled line by line: upstream's hook text for the rules it ships, the seed's own line for a customized rule, and the project's pointers to its own rules) and its profile (`user_*.md`). The one removal is the placeholder profile, once a filled one exists. `sync-automemory` runs the same step on demand.
+**Auto-memory is settled, never copied.** A rule lives in three homes: upstream's shipped rules, the seed in the repo (`auto_memory.seed`), and the runtime the model loads (`auto_memory.path`, outside the project root). After the copy the upgrade compares each rule across the homes, and the newest body wins wherever it lives, so a project's newer edit is never overwritten by an older upstream one. A rule listed in `customizations[]` keeps the project's body. A runtime body that gets replaced lands in the pre-upgrade snapshot, and a rule the project wrote in the runtime is promoted into the seed with its index pointer. The project owns its rule index (`MEMORY.md`, reconciled line by line: upstream's hook text for the rules it ships, the seed's own line for a customized rule, and the project's pointers to its own rules) and its profile (`user_*.md`). The one removal is the placeholder profile, once a filled one exists. `sync-automemory` runs the same step on demand. The report names each index line that takes new words, and doctor names those lines before it suggests the run.
 
-A graduated project keeps `-Setup` deregistered: the upgrade deletes a `SKILL_SETUP.md` the copy lands.
+A graduated project keeps `-Setup` deregistered: the copy skips `SKILL_SETUP.md` and the upgrade deletes one left on disk, so neither the setup body nor the re-pruned router counts as a change.
 
 ## Customizations
 

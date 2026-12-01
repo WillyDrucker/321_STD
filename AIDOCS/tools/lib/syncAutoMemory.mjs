@@ -11,6 +11,8 @@ import { AUTOMEMORY_SEED, autoMemoryRuntime, autoMemorySeed, canonicalPath, cust
 
 const PLACEHOLDER_PROFILE = "user_name.md";
 const SNAPSHOT = ["TEMP", "engine-backup-pre-upgrade", "runtime-automemory"];
+// The report's lead for index lines the reconcile gave new words, which doctor's advice reads.
+const REWORDED = "index line(s) reworded";
 
 // A pointer line's link target, normalized so "./x.md" and "x.md" are one target.
 function linkTarget(line) {
@@ -140,18 +142,21 @@ function placeFor(out, t, shipped) {
 // One index reconciled in place, so the title, notes and headings a project wrote stay where
 // it wrote them. A pointer takes the words `hooks` gives its rule, a shipped pointer whose file
 // left this home goes, and a pointer new here lands where placeFor puts it. Deduped by
-// target. A project pointer is never dropped.
+// target. A project pointer is never dropped. `reworded` names each line that took new words.
 function reconcileIndex(current, eol, dir, shipped, hooks, additions, v) {
   const lines = current.split(/\r?\n/);
   if (lines.at(-1) === "") lines.pop();
   const seen = new Set();
   const out = [];
+  const reworded = [];
   for (const line of lines) {
     const t = pointerIn(line);
     if (!t) { out.push(line); continue; }
     if (seen.has(t) || (shipped.has(t) && !v.has(join(dir, t)))) continue;
     seen.add(t);
-    out.push(hooks.get(t) ?? line);
+    const next = hooks.get(t) ?? line;
+    if (next !== line) reworded.push(t);
+    out.push(next);
   }
   for (const line of additions) {
     const t = pointerIn(line);
@@ -159,7 +164,7 @@ function reconcileIndex(current, eol, dir, shipped, hooks, additions, v) {
     seen.add(t);
     out.splice(placeFor(out, t, shipped), 0, hooks.get(t) ?? line);
   }
-  return out.join(eol) + eol;
+  return { text: out.join(eol) + eol, reworded };
 }
 
 // Both indexes, each in place, never a wholesale copy. A shipped rule's words are upstream's
@@ -168,7 +173,7 @@ function reconcileIndex(current, eol, dir, shipped, hooks, additions, v) {
 // and the other home's pointer arrives with its file. A null srcDir means no upstream.
 function reconcileIndexes(srcDir, seedDir, runtimeDir, customized, keptFrom, v) {
   const srcIndex = srcDir ? join(srcDir, "MEMORY.md") : null;
-  if (srcIndex && !existsSync(srcIndex)) return 0;
+  if (srcIndex && !existsSync(srcIndex)) return { rewritten: 0, reworded: [] };
   const upstream = srcIndex ? bullets(readFileSync(srcIndex, "utf8")) : [];
   const shipped = new Set(upstream.map(linkTarget).filter(Boolean));
   const homes = [[seedDir, runtimeDir], [runtimeDir, seedDir]].filter(([dir]) => dir);
@@ -181,15 +186,17 @@ function reconcileIndexes(srcDir, seedDir, runtimeDir, customized, keptFrom, v) 
     if (own) hooks.set(t, own);
   }
   let rewritten = 0;
+  const reworded = [];
   for (const [dir, other] of homes) {
     const current = texts.get(dir);
     const eol = current.includes("\r\n") ? "\r\n" : "\n"; // do not churn a CRLF project
     const next = reconcileIndex(current, eol, dir, shipped, hooks, [...upstream, ...bullets(texts.get(other) ?? "")], v);
-    if (next === current) continue;
-    v.write(join(dir, "MEMORY.md"), next);
+    if (next.text === current) continue;
+    v.write(join(dir, "MEMORY.md"), next.text);
     rewritten++;
+    reworded.push(...next.reworded.map((t) => `${dir === seedDir ? "the seed's" : "the runtime's"} ${t}`));
   }
-  return rewritten;
+  return { rewritten, reworded };
 }
 
 // With auto_memory.agents_mirror on, AGENTS.md lists every seed rule for a model that cannot
@@ -242,8 +249,9 @@ export function syncAutoMemory(source, index, dryRun) {
   const indexes = reconcileIndexes(selfSourced && index.privacy !== "full" ? null : srcDir, seedDir, runtimeDir, customized, t.keptFrom, v);
   const agents = mirrorAgents(index, seedDir, v);
 
-  if (t.refreshed + t.mirrored + t.promoted + indexes + t.kept.length + agents.added + agents.dropped + notes.length === 0) return null;
-  const lines = [`auto-memory: ${t.mirrored} rule(s) mirrored to runtime, ${t.promoted} promoted to the seed, ${indexes} index(es) reconciled`];
+  if (t.refreshed + t.mirrored + t.promoted + indexes.rewritten + t.kept.length + agents.added + agents.dropped + notes.length === 0) return null;
+  const lines = [`auto-memory: ${t.mirrored} rule(s) mirrored to runtime, ${t.promoted} promoted to the seed, ${indexes.rewritten} index(es) reconciled`];
+  if (indexes.reworded.length) lines.push(`  auto-memory: ${REWORDED}: ${indexes.reworded.join(", ")}`);
   if (t.refreshed) lines.push(`  auto-memory: ${t.refreshed} upstream rule(s) refreshed in the seed at ${seedRel}`);
   if (agents.added + agents.dropped) lines.push(`  auto-memory: the AGENTS mirror gained ${agents.added} pointer(s) and dropped ${agents.dropped}`);
   if (t.replaced.length) lines.push(`  auto-memory: newer bodies replaced the runtime's ${t.replaced.join(", ")} (prior bodies are in the pre-upgrade snapshot)`);
@@ -270,5 +278,8 @@ export function autoMemoryDrift(index) {
   const report = syncAutoMemory(onDemandSource(), index, true);
   if (!report) return [];
   const said = report.split("\n").map((l) => l.replace(/^\s*auto-memory: /, "")).join(". ");
-  return [`the seed and the runtime are out of step. A dry sync reports: ${said}. Run \`node AIDOCS/tools/engine.mjs sync-automemory\` to apply it`];
+  const run = "`node AIDOCS/tools/engine.mjs sync-automemory`";
+  // A reworded line loses words someone may have chosen, so the advice names it before the run.
+  const next = report.includes(REWORDED) ? `The sync replaces the words of each reworded line, so read those lines before you run ${run}` : `Run ${run} to apply it`;
+  return [`the seed and the runtime are out of step. A dry sync reports: ${said}. ${next}`];
 }

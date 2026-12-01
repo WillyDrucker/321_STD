@@ -3,6 +3,8 @@
 // four-line default. A name only a comment mentions reads as unused. Each row is a candidate.
 
 const SOURCE = /\.(m?[jt]s|c[jt]s|[jt]sx)$/;
+// Component files import source without exporting any, so they count only as users.
+const CONSUMER = /\.(astro|vue|svelte|mdx)$/;
 const SCRIPT = /\.(sh|ps1|py)$/;
 const COMMENT_LINES = 4;
 const IMPORT = /^import\s+([\s\S]*?)\s+from\s*["'][^"']+["'];?/gm;
@@ -15,8 +17,9 @@ function codeOf(text) {
   return text.split("\n").filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l)).join("\n");
 }
 
+// A TypeScript `type` modifier marks a name, it is not one: `{ a, type B }` binds a and B.
 function namesIn(list) {
-  return list.split(",").map((p) => p.trim().split(/\s+as\s+/).pop()).filter(Boolean);
+  return list.split(",").map((p) => p.trim().replace(/^type\s+/, "").split(/\s+as\s+/).pop()).filter(Boolean);
 }
 
 function exportedNames(code) {
@@ -25,21 +28,23 @@ function exportedNames(code) {
   return names;
 }
 
-// The local names an import clause binds: `a`, `{ b, c as d }`, `* as ns`.
+// The local names an import clause binds: `a`, `{ b, c as d }`, `* as ns`, `type { e }`.
 function importedNames(clause) {
-  const braces = clause.match(/\{([^}]*)\}/);
-  const rest = clause.replace(/\{[^}]*\}/, "").replace(/\*\s+as\s+/, "").split(/[\s,]+/).filter(Boolean);
+  const bare = clause.replace(/^type\s+/, "");
+  const braces = bare.match(/\{([^}]*)\}/);
+  const rest = bare.replace(/\{[^}]*\}/, "").replace(/\*\s+as\s+/, "").split(/[\s,]+/).filter(Boolean);
   return [...(braces ? namesIn(braces[1]) : []), ...rest];
 }
 
 // A name a framework calls, or one the audit file sanctions, reads the same as dead code here.
 export function unusedExports(files) {
   const src = sources(files);
+  const users = [...src, ...files.filter((f) => CONSUMER.test(f.rel)).map((f) => ({ rel: f.rel, code: f.text }))];
   const rows = [];
   for (const f of src) {
     for (const name of exportedNames(f.code)) {
       const use = new RegExp(`(^|[^A-Za-z0-9_$])${asPattern(name)}(?![A-Za-z0-9_$])`, "m");
-      if (!src.some((o) => o.rel !== f.rel && use.test(o.code))) rows.push(`${f.rel}: ${name}`);
+      if (!users.some((o) => o.rel !== f.rel && use.test(o.code))) rows.push(`${f.rel}: ${name}`);
     }
   }
   return { head: `${rows.length} exported name(s) no other source file uses, candidates`, lines: rows };

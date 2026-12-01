@@ -16,9 +16,17 @@ const ch = (...codes) => String.fromCharCode(...codes);
 // UTF-8 read as latin-1 and written back, and the replacement character.
 const MOJIBAKE = new RegExp(`${ch(0xC3)}[${ch(0x80)}-${ch(0xBF)}]|${ch(0xE2, 0x20AC)}|${ch(0xC2)}[${ch(0xA0)}-${ch(0xBF)}]|${ch(0xFFFD)}`);
 const BOM = ch(0xFEFF);
+// A changelog or an archive names files as they were, so the references measure never reads one.
+const HISTORY = /(^|\/)(?:CHANGELOG\.md$|(?:[^/]+_)?ARCHIVE(?:\/|\.md$))/;
 
-export function sizes(files, ctx) {
-  const rows = files.filter((f) => !ctx.exempt.has(f.rel) && f.count >= SIZE_LOOK).sort((a, b) => b.count - a.count);
+// A registry glob as a pattern over a path: `*` stays inside one segment, `**` crosses them.
+function globRe(glob) {
+  const body = glob.trim().replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?|\*/g, (m) => (m === "*" ? "[^/]*" : m === "**" ? ".*" : "(?:.*/)?"));
+  return new RegExp(`^${body}$`);
+}
+
+export function sizes(files) {
+  const rows = files.filter((f) => f.count >= SIZE_LOOK).sort((a, b) => b.count - a.count);
   const over = rows.filter((f) => f.count >= SIZE_LIMIT).length;
   return { head: `${over} at ${SIZE_LIMIT} lines or more, ${rows.length - over} more at ${SIZE_LOOK} or more`, lines: rows.map((f) => `${String(f.count).padStart(4)} ${f.rel}`) };
 }
@@ -33,16 +41,18 @@ export function folders(files) {
   return { head: `${rows.length} folder(s) past ${FOLDER_FILES} files, a smell to look at, not a rule`, lines: rows.map(([d, n]) => `${String(n).padStart(4)} ${d}/`) };
 }
 
-// A backticked path a markdown file names that no listed file, folder, or ignored runtime path
-// carries, the engine's own included. A folder path counts when its first segment is in this
-// tree, from the root or the doc's folder. A bare file name counts when no file has it,
-// PROJECTNAME-prefixed or not.
+// A backticked path a markdown file names that no listed file, folder, or ignored path carries,
+// from the root or the doc's folder, the engine's own included. A folder path counts when its
+// first segment is in this tree, a bare file name when no file has it, PROJECTNAME-prefixed or
+// not. audit.scan.reference_exempt globs match a path, or a doc, named on purpose.
 export function references(files, ctx) {
   const known = new Set(ctx.listed);
   for (const rel of [...known]) for (let d = rel; d.includes("/");) { d = d.slice(0, d.lastIndexOf("/")); known.add(d); }
   const names = ctx.listed.map((rel) => rel.slice(rel.lastIndexOf("/") + 1));
+  const onPurpose = (Array.isArray(ctx.config.reference_exempt) ? ctx.config.reference_exempt : []).filter((g) => typeof g === "string").map(globRe);
+  const exempt = (path) => onPurpose.some((re) => re.test(path));
   const misses = [];
-  for (const f of files.filter((x) => x.rel.endsWith(".md"))) {
+  for (const f of files.filter((x) => x.rel.endsWith(".md") && !HISTORY.test(x.rel) && !exempt(x.rel))) {
     const here = f.rel.includes("/") ? f.rel.slice(0, f.rel.lastIndexOf("/") + 1) : "";
     let fence = false;
     f.lines.forEach((line, i) => {
@@ -50,17 +60,18 @@ export function references(files, ctx) {
       if (fence) return;
       for (const m of line.matchAll(/`([^`\s]+)`/g)) {
         const tok = m[1].replace(/^\.\//, "").replace(/\/$/, "");
-        if (!/^\.?[A-Za-z0-9_][A-Za-z0-9_.\-/]*$/.test(tok) || tok.startsWith("TEMP/")) continue;
+        if (!/^\.?[A-Za-z0-9_][A-Za-z0-9_.\-/]*$/.test(tok) || tok.startsWith("TEMP/") || exempt(tok)) continue;
         if (tok.includes("/")) {
           const top = tok.slice(0, tok.indexOf("/"));
           if (known.has(tok) || known.has(here + tok) || !(known.has(top) || known.has(here + top))) continue;
         } else if (!FILE_NAME.test(tok) || names.some((n) => n === tok || n.endsWith(`_${tok}`))) continue;
-        misses.push([`${f.rel}:${i + 1}`, tok]);
+        misses.push({ at: `${f.rel}:${i + 1}`, tok, paths: here ? [tok, here + tok] : [tok] });
       }
     });
   }
-  const ignored = ignoredPaths(ctx.root, misses.flatMap(([, tok]) => [tok, `${tok}/.probe`]));
-  const rows = misses.filter(([, tok]) => !ignored.has(tok) && !ignored.has(`${tok}/.probe`)).map(([at, tok]) => `${at} ${tok}`);
+  // An ignored file is a runtime one, present or not, so a probe of each spelling settles it.
+  const ignored = ignoredPaths(ctx.root, [...new Set(misses.flatMap((m) => m.paths.flatMap((p) => [p, `${p}/.probe`])))]);
+  const rows = misses.filter((m) => !m.paths.some((p) => ignored.has(p) || ignored.has(`${p}/.probe`))).map((m) => `${m.at} ${m.tok}`);
   return { head: `${rows.length} doc reference(s) to a path that resolves nowhere, candidates`, lines: rows };
 }
 

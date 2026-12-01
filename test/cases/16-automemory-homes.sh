@@ -200,3 +200,18 @@ grep -v "user_x.md" "$ODRT/MEMORY.md" > "$ODRT/MEMORY.tmp"; printf -- '- [Me](us
 node "$ODENG" sync-automemory >/dev/null 2>&1
 grep -q "THE RUNTIME LINE" "$ODRT/MEMORY.md" && pass "the runtime keeps its own line for a project entry" || fail "the seed index's words replaced the runtime's line"
 node "$ODENG" sync-automemory --dry-run 2>&1 | grep -q "already in step" && pass "a second sync on demand has nothing left to do" || fail "the sync on demand is not idempotent"
+
+echo "=== T186: doctor names the index lines a dry sync would reword before it suggests the sync ==="
+# With a fetched engine present, upstream's index lends its words, so a runtime line worded its
+# own way would change. The advice names that line and asks for a read first.
+RW="$BASE/rewordGuard"
+RWENG="$(mk_proj "$RW" RewordGuard)"
+RWRT="$BASE/rewordGuard-runtime"; mkdir -p "$RWRT"
+set_runtime "$RW" "$RWRT"
+node "$RWENG" sync-automemory >/dev/null 2>&1
+grep -v "(feedback_naming.md)" "$RWRT/MEMORY.md" > "$RWRT/MEMORY.tmp"; printf -- '- [Naming](feedback_naming.md) - THE RUNTIME WORDS.\n' >> "$RWRT/MEMORY.tmp"; mv "$RWRT/MEMORY.tmp" "$RWRT/MEMORY.md"
+mk_src "$RW/INSTALL/engine" >/dev/null 2>&1
+RWOUT="$(node "$RWENG" doctor 2>&1)"
+echo "$RWOUT" | grep -q "index line(s) reworded: the runtime's feedback_naming.md" && pass "the advisory names the runtime line the sync would reword" || fail "the advisory did not name the reworded line (output: $RWOUT)"
+echo "$RWOUT" | grep -q "read those lines before you run" && pass "the advice asks for a read before the sync" || fail "the advice still says to run the sync plainly"
+grep -q "THE RUNTIME WORDS" "$RWRT/MEMORY.md" && pass "doctor's dry sync wrote nothing" || fail "doctor rewrote the runtime index"

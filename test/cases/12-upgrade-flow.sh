@@ -122,11 +122,14 @@ RQENG="$(mk_proj "$RQ" RqProj)"
 node "$RQENG" graduate >/dev/null 2>&1
 RQSRC="$BASE/routerquickrefsrc"
 mk_src "$RQSRC" --empty-manifest
+# Upstream's router carries a change of its own, so the copy lands and the prune has work.
+printf '\nAn upstream router note.\n' >> "$RQSRC/.claude/skills/321/SKILL.md"
 node "$RQENG" fetch-engine --from "$RQSRC" >/dev/null 2>&1
 RQOUT="$(node "$RQENG" upgrade 2>&1)"
 # The router copied verbatim from source carries the -Setup line; the reconciler should drop it on a graduated project
 grep -q "^/321 -Setup" "$RQ/.claude/skills/321/SKILL.md" && fail "router still carries -Setup line after upgrade on graduated project" || pass "router quick-ref pruned the -Setup line on graduated project"
 echo "$RQOUT" | grep -q "pruned 1 stale quick-ref line" && pass "upgrade reports the quick-ref pruning" || fail "upgrade did not report router prune"
+grep -q "An upstream router note" "$RQ/.claude/skills/321/SKILL.md" && pass "upstream's router change landed under the prune" || fail "the router change did not land"
 
 echo "=== T59: upgrade snapshots the prior engine to TEMP/ before it writes ==="
 SS="$BASE/snapshot"
@@ -266,3 +269,14 @@ OLOUT="$(node "$OLENG" upgrade 2>&1)"
 echo "$OLOUT" | grep -q "orphans left after the upgrade" && pass "the upgrade reports the orphans it leaves" || fail "no orphans report (output: $OLOUT)"
 echo "$OLOUT" | grep -q "safe: AIDOCS/tools/lib/deadModule.mjs" && pass "the dead module is named in the safe class" || fail "the dead module was not named (output: $OLOUT)"
 [ -f "$OL/AIDOCS/tools/lib/deadModule.mjs" ] && pass "the upgrade reports and never drops" || fail "the upgrade dropped an orphan on its own"
+
+echo "=== T187: a graduated project's same-source upgrade counts neither the router nor the setup body as changed ==="
+PH="$BASE/phantomCount"
+PHENG="$(mk_proj "$PH" PhantomCount)"
+node "$PHENG" graduate >/dev/null 2>&1
+mk_src "$BASE/phantomCount-src" --empty-manifest >/dev/null 2>&1
+node "$PHENG" fetch-engine --from "$BASE/phantomCount-src" >/dev/null 2>&1
+PHOUT="$(node "$PHENG" upgrade 2>&1)"
+echo "$PHOUT" | grep -q "^copy: 0 changed" && pass "a same-source upgrade on a graduated project reads 0 changed" || fail "the copy counted phantom changes (output: $PHOUT)"
+[ ! -f "$PH/AIDOCS/SKILL/SKILL_SETUP.md" ] && pass "the setup body stays gone" || fail "the upgrade left SKILL_SETUP.md on a graduated project"
+grep -q "^/321 -Setup" "$PH/.claude/skills/321/SKILL.md" && fail "the router carries the -Setup line again" || pass "the router stays pruned"

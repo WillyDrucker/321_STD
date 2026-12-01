@@ -10,14 +10,11 @@ import { registeredSkills } from "./syncSkills.mjs";
 
 const BLOCK_RE = /(## How to invoke\s*\n+\s*```\n)([\s\S]*?)(\n?```\n)/;
 
-export function reconcileRouterQuickRef(index, dryRun = false) {
-  const routerPath = fromRoot(ROUTER);
-  const skills = registeredSkills(index);
-  if (!skills || !isFile(routerPath)) return null;
-  const content = readFileSync(routerPath, "utf8");
+// The router text with every quick-ref line for a flag outside `live` dropped, and the flags
+// dropped. Pure, so the copy step can ask what a router will read once pruned.
+export function pruneQuickRef(content, live) {
   const m = content.match(BLOCK_RE);
-  if (!m) return null;
-  const live = new Set(Object.values(skills.dispatch).map((d) => d.flag));
+  if (!m) return { text: content, dropped: [] };
   const dropped = [];
   const kept = [];
   for (const line of m[2].split("\n")) {
@@ -25,8 +22,14 @@ export function reconcileRouterQuickRef(index, dryRun = false) {
     if (flag && !live.has(flag)) dropped.push(flag);
     else kept.push(line);
   }
-  if (dropped.length > 0 && !dryRun) {
-    writeFileSync(routerPath, content.slice(0, m.index) + m[1] + kept.join("\n") + m[3] + content.slice(m.index + m[0].length), "utf8");
-  }
+  return { text: content.slice(0, m.index) + m[1] + kept.join("\n") + m[3] + content.slice(m.index + m[0].length), dropped };
+}
+
+export function reconcileRouterQuickRef(index, dryRun = false) {
+  const routerPath = fromRoot(ROUTER);
+  const skills = registeredSkills(index);
+  if (!skills || !isFile(routerPath)) return null;
+  const { text, dropped } = pruneQuickRef(readFileSync(routerPath, "utf8"), new Set(Object.values(skills.dispatch).map((d) => d.flag)));
+  if (dropped.length > 0 && !dryRun) writeFileSync(routerPath, text, "utf8");
   return { dropped };
 }
