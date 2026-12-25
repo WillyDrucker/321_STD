@@ -1,12 +1,12 @@
 // gitignore.mjs - the .gitignore init lays, privacy flips, and doctor checks, in three tiers: the
-// framework (A) is always tracked, the project's own knowledge (B: memory, auto-memory, WDDOCS and
-// ENV docs) is kept local only by the public gate, and scratch, secrets, and machine state (C) are
-// ignored in every mode. The template's own .gitignore ("full") is hand-maintained.
+// framework (A) is always tracked, what's the project's own (B: notes, rules, WDDOCS and ENV docs)
+// is kept local only by the public gate, and scratch, secrets, and machine state (C) are ignored in
+// every mode. The template's own .gitignore ("full") is hand-maintained.
 
 export const PRIVACY_MODES = ["public", "private", "full"];
 
-// Self-delimiting so privacy --set can strip and re-apply the block without touching
-// custom ignores or the migrate-restore "preserved from" tail around it.
+// Self-delimiting so privacy --set can strip and re-apply the block without touching the
+// project's own ignores around it.
 const BLOCK_BEGIN = "# Privacy gate (public) - BEGIN. Managed by `engine.mjs privacy`. Do not edit between the markers.";
 const BLOCK_END = "# Privacy gate - END";
 
@@ -16,9 +16,7 @@ TEMP/
 *.tmp
 *.log
 
-# Onboarding: INSTALL/install.md + setup.md are tracked source - init copies them into
-# a target. Ignore only the runtime artifacts (the fetched engine, plus INSTALL.log via
-# the *.log rule above). graduate removes INSTALL/.
+# The fetched copy of 321_STD a sync works from.
 INSTALL/engine/
 
 # Setup migration archive: keep the empty folder for reference, ignore captured contents.
@@ -36,10 +34,6 @@ AIDOCS/ENV/**/id_rsa
 AIDOCS/ENV/**/id_ed25519
 AIDOCS/ENV/**/*.env
 AIDOCS/ENV/*_ENV_CODE.md
-
-# Staging files (transient, written by the engine, cleared on commit). Keep the folder.
-AIDOCS/tools/staging/*
-!AIDOCS/tools/staging/.gitkeep
 
 # Persistent script state (machine-local). Auto-bootstrapped on first run.
 AIDOCS/tools/state.json
@@ -85,8 +79,9 @@ build/
 
 // The tier B gate, public only. Each folder keeps a .gitkeep, so the skeleton publishes without
 // the content.
-const PUBLIC_PATTERNS = `# Project memory + auto-memory + WDDOCS docs + ENV docs stay local. Flip to a private repo with
+const PUBLIC_PATTERNS = `# The notes, the rules, WDDOCS and the ENV docs stay local. Flip to a private repo with
 # \`node AIDOCS/tools/engine.mjs privacy --set private\` (then \`git add\` what you want tracked).
+.claude/rules/*
 AIDOCS/*_MEMORY.md
 AIDOCS/*_MEMORY_EXTENDED.md
 AIDOCS/*_SESSION.md
@@ -100,8 +95,8 @@ AIDOCS/*_AUTO-PUSH.md
 AIDOCS/*_ARCHIVE/*
 !AIDOCS/*_SETUP_ARCHIVE/.gitkeep
 AIDOCS/*_ARCHIVE.md
+# The notes a project from before 0.2 still has there.
 AIDOCS/automemory/*
-!AIDOCS/automemory/.gitkeep
 AIDOCS/ENV/*
 !AIDOCS/ENV/.gitkeep
 /WDDOCS/ARCHIVE/*
@@ -120,46 +115,43 @@ export function hasPrivacyBlock(text) {
   return text.includes(BLOCK_BEGIN);
 }
 
-// The public block removed wherever it sits, every other line (custom ignores, the
-// migrate-restore tail) untouched.
-function stripPrivacyBlock(text) {
-  const lines = text.split("\n");
-  const out = [];
-  let inside = false;
-  for (const line of lines) {
-    if (line === BLOCK_BEGIN) { inside = true; continue; }
-    if (inside) { if (line === BLOCK_END) inside = false; continue; }
-    out.push(line);
-  }
-  // Collapse the blank gap the removed block can leave.
-  return out.join("\n").replace(/\n{3,}/g, "\n\n");
-}
-
 // A fresh .gitignore: the common set, plus the gate for public.
 export function buildGitignore(mode) {
   if (mode === "public") return `${COMMON}\n${publicBlock()}`;
   return COMMON;
 }
 
-// An existing .gitignore flipped to a mode: the gate stripped, then re-added for public.
+// An existing .gitignore with the gate laid or taken out for a mode. A gate that's there is replaced
+// where it stands, so the project's own lines keep their order and their line endings. Without one
+// clear pair of markers, nothing tells the gate from the project's own lines, so it throws.
 export function applyPrivacy(text, mode) {
-  const base = stripPrivacyBlock(text).replace(/\n*$/, "\n");
-  if (mode === "public") return `${base}\n${publicBlock()}`;
-  return base;
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  const gate = mode === "public" ? publicBlock().trimEnd().split("\n") : [];
+  const [start, end, ...more] = lines.flatMap((line, i) => (line === BLOCK_BEGIN || line === BLOCK_END ? [i] : []));
+  if (start !== undefined && (lines[start] !== BLOCK_BEGIN || lines[end] !== BLOCK_END || more.length > 0)) {
+    throw new Error(`the public gate in .gitignore needs its first line and its last line, "${BLOCK_END}", once each. Put that right by hand, then run this again`);
+  }
+  if (start !== undefined) lines.splice(start, end - start + 1, ...gate);
+  else if (gate.length > 0) lines.splice(lines.at(-1) === "" ? -1 : lines.length, 0, "", ...gate);
+  const out = lines.join("\n");
+  return (gate.length > 0 ? out : `${out.replace(/\n{3,}/g, "\n\n").trimEnd()}\n`).replace(/\n/g, eol);
 }
 
-// The tier B paths a flip to public untracks, so committed knowledge leaves the index.
+// The tier B paths a flip to public untracks, so committed knowledge leaves the index. They're git's
+// pathspecs, where a plain * crosses folders too and would take a project's SKILL_BACKLOG.md along.
 export const TIER_B_PATHS = [
-  "AIDOCS/*_MEMORY.md",
-  "AIDOCS/*_MEMORY_EXTENDED.md",
-  "AIDOCS/*_SESSION.md",
-  "AIDOCS/*_SESSION_EXTENDED.md",
-  "AIDOCS/*_BACKLOG.md",
-  "AIDOCS/*_DEV-AUDIT.md",
-  "AIDOCS/*_AUTO-PUSH.md",
-  "AIDOCS/*_ARCHIVE",
-  "AIDOCS/*_ARCHIVE.md",
+  ":(glob)AIDOCS/*_MEMORY.md",
+  ":(glob)AIDOCS/*_MEMORY_EXTENDED.md",
+  ":(glob)AIDOCS/*_SESSION.md",
+  ":(glob)AIDOCS/*_SESSION_EXTENDED.md",
+  ":(glob)AIDOCS/*_BACKLOG.md",
+  ":(glob)AIDOCS/*_DEV-AUDIT.md",
+  ":(glob)AIDOCS/*_AUTO-PUSH.md",
+  ":(glob)AIDOCS/*_ARCHIVE/**",
+  ":(glob)AIDOCS/*_ARCHIVE.md",
   "AIDOCS/automemory",
+  ".claude/rules",
   "AIDOCS/ENV",
   "WDDOCS/ARCHIVE",
   "WDDOCS/DESIGN",

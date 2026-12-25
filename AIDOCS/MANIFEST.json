@@ -286,6 +286,111 @@
       "name": "delete_lib_git_drift_renamed_engine_drift",
       "type": "file_delete",
       "file": "AIDOCS/tools/lib/gitDrift.mjs"
+    },
+    {
+      "name": "delete_skill_update_session_shorter_runbooks",
+      "type": "skill_delete",
+      "file": "SKILL_UPDATE-SESSION.md"
+    },
+    {
+      "name": "delete_skill_update_memory_shorter_runbooks",
+      "type": "skill_delete",
+      "file": "SKILL_UPDATE-MEMORY.md"
+    },
+    {
+      "name": "delete_skill_update_review_shorter_runbooks",
+      "type": "skill_delete",
+      "file": "SKILL_UPDATE-REVIEW.md"
+    },
+    {
+      "name": "delete_skill_compact_shorter_runbooks",
+      "type": "skill_delete",
+      "file": "SKILL_COMPACT.md"
+    },
+    {
+      "name": "delete_skill_setup_shorter_runbooks",
+      "type": "skill_delete",
+      "file": "SKILL_SETUP.md"
+    },
+    {
+      "name": "delete_pattern_audit_shorter_runbooks",
+      "type": "file_delete",
+      "file": "AIDOCS/tools/PATTERN-AUDIT.md"
+    },
+    {
+      "name": "delete_pattern_automemory_shorter_runbooks",
+      "type": "file_delete",
+      "file": "AIDOCS/tools/PATTERN-AUTOMEMORY.md"
+    },
+    {
+      "name": "delete_pattern_env_shorter_runbooks",
+      "type": "file_delete",
+      "file": "AIDOCS/tools/PATTERN-ENV.md"
+    },
+    {
+      "name": "delete_pattern_lifecycle_shorter_runbooks",
+      "type": "file_delete",
+      "file": "AIDOCS/tools/PATTERN-LIFECYCLE.md"
+    },
+    {
+      "name": "delete_pattern_skill_shorter_runbooks",
+      "type": "file_delete",
+      "file": "AIDOCS/tools/PATTERN-SKILL.md"
+    },
+    {
+      "name": "delete_pattern_staging_shorter_runbooks",
+      "type": "file_delete",
+      "file": "AIDOCS/tools/PATTERN-STAGING.md"
+    },
+    {
+      "name": "delete_pattern_update_full_shorter_runbooks",
+      "type": "file_delete",
+      "file": "AIDOCS/tools/PATTERN-UPDATE-FULL.md"
+    },
+    {
+      "name": "delete_update_reconcile_shorter_runbooks",
+      "type": "file_delete",
+      "file": "AIDOCS/tools/UPDATE-RECONCILE.md"
+    },
+    {
+      "name": "add_shared_rules_folder",
+      "type": "folder_add",
+      "folder": ".claude/rules/321_STD"
+    },
+    {
+      "name": "retire_automemory_rules",
+      "type": "automemory_retire",
+      "files": [
+        "feedback_aidocs_update_cadence.md",
+        "feedback_askuserquestion_usage.md",
+        "feedback_audit_never_in_code.md",
+        "feedback_case_convention.md",
+        "feedback_check_shipped_usage.md",
+        "feedback_code_comments.md",
+        "feedback_doc_purpose_header.md",
+        "feedback_docs_code_independent.md",
+        "feedback_lean_docs.md",
+        "feedback_line_target_informational.md",
+        "feedback_loop_arming.md",
+        "feedback_naming.md",
+        "feedback_no_autocompact_notes.md",
+        "feedback_no_background_processes.md",
+        "feedback_no_dates_in_memory.md",
+        "feedback_no_em_dashes.md",
+        "feedback_no_hashing.md",
+        "feedback_no_subagents_for_review.md",
+        "feedback_no_versions_in_code.md",
+        "feedback_reports_carry_discussions.md",
+        "feedback_research_challenged_theory.md",
+        "feedback_start_parallel_first.md",
+        "feedback_temp_folder_usage.md",
+        "feedback_verify_agent_claims.md",
+        "feedback_version_numbers_not_gates.md",
+        "reference_bash_cwd_drift.md",
+        "reference_codex_bridge.md",
+        "reference_long_scripts_via_write_tool.md",
+        "user_name.md"
+      ]
     }
   ]
 }

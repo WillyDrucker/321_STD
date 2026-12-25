@@ -33,17 +33,17 @@ EXG="$(node "$EXENG" doctor 2>&1)"
 echo "$EXG" | grep -q 'tracked an ENV doc' && fail "private mode flagged its own tracked ENV doc (output: $EXG)" || pass "private mode tracks its ENV docs without complaint"
 echo "$EXG" | grep -q 'tracked the code page ENV doc "AIDOCS/ENV/Exposure_ENV_CODE.md"' && pass "the code page ENV doc stays local in private mode too" || fail "tracked code page ENV doc not reported (output: $EXG)"
 echo "$EXG" | grep -q 'tracked a .env file ".env"' && pass "a tracked .env is caught in every mode" || fail "tracked .env not reported"
-echo "$EXG" | grep -q 'tracked a rule or profile' && fail "private mode flagged its own tracked rules" || pass "private mode tracks the rules and the profile without complaint"
+echo "$EXG" | grep -q 'tracked a shared rule' && fail "private mode flagged its own tracked rules" || pass "private mode tracks the rules without complaint"
 git -C "$EX" rm -qf --cached AIDOCS/ENV/Exposure_ENV_CODE.md .env; rm -f "$EX/AIDOCS/ENV/Exposure_ENV_CODE.md" "$EX/.env"
 node "$EXENG" privacy --set public >/dev/null 2>&1
 node "$EXENG" doctor >/dev/null 2>&1; EXP=$?
 [ "$EXP" = "0" ] && pass "privacy --set public untracked the gated content, the ENV doc included, so the gate reads clean" || fail "the public flip left gated content tracked (exit $EXP)"
-git -C "$EX" add -f AIDOCS/automemory/user_name.md AIDOCS/Exposure_MEMORY.md AIDOCS/ENV/Exposure_ENV_DEV.md
+git -C "$EX" add -f .claude/rules/321_STD/CODE.md AIDOCS/Exposure_MEMORY.md AIDOCS/ENV/Exposure_ENV_DEV.md
 EXPUB="$(node "$EXENG" doctor 2>&1)"
-echo "$EXPUB" | grep -q 'tracked a rule or profile "AIDOCS/automemory/user_name.md"' && pass "public mode reports a tracked profile" || fail "public mode missed a tracked profile (output: $EXPUB)"
+echo "$EXPUB" | grep -q 'tracked a shared rule ".claude/rules/321_STD/CODE.md"' && pass "public mode reports a tracked shared rule" || fail "public mode missed a tracked shared rule (output: $EXPUB)"
 echo "$EXPUB" | grep -q 'tracked project knowledge "AIDOCS/Exposure_MEMORY.md"' && pass "public mode reports tracked project knowledge" || fail "public mode missed tracked knowledge"
 echo "$EXPUB" | grep -q 'tracked an ENV doc "AIDOCS/ENV/Exposure_ENV_DEV.md"' && pass "public mode reports a force-added ENV doc (the ignore text was right, the leak was live)" || fail "public mode missed a tracked ENV doc (output: $EXPUB)"
-git -C "$EX" rm -qf --cached AIDOCS/automemory/user_name.md AIDOCS/Exposure_MEMORY.md AIDOCS/ENV/Exposure_ENV_DEV.md; rm -f "$EX/AIDOCS/ENV/Exposure_ENV_DEV.md"
+git -C "$EX" rm -qf --cached .claude/rules/321_STD/CODE.md AIDOCS/Exposure_MEMORY.md AIDOCS/ENV/Exposure_ENV_DEV.md; rm -f "$EX/AIDOCS/ENV/Exposure_ENV_DEV.md"
 
 echo "=== T127: a user home path in a published doc is an advisory warning, a fixture path is not ==="
 HP="C:"'\'"Users"'\'"someone"'\'"logs"
@@ -52,7 +52,7 @@ git -C "$EX" add README.md
 # The fixture shapes sit in their own file, so a false positive would show as a second warning.
 printf 'The fixture lives under home/.claude/projects/x/ and /home/.claude/x/.\n' > "$EX/FIXTURE.md"
 EXW="$(node "$EXENG" doctor 2>&1)"; EXWE=$?
-echo "$EXW" | grep -q 'README.md" line 1 carries a user home path (warning)' && pass "a home path is warned, with the file and the line" || fail "home path not warned (output: $EXW)"
+echo "$EXW" | grep -q '^warning: .*README.md" line 1 carries a user home path' && pass "a home path is warned, with the file and the line" || fail "home path not warned (output: $EXW)"
 [ "$(echo "$EXW" | grep -c 'carries a user home path')" = "1" ] && pass "the dotted fixture paths in their own file are not read as a user home" || fail "a fixture path was read as a user home (output: $EXW)"
 [ "$EXWE" = "0" ] && pass "a home path is advisory, the exit stays 0" || fail "a home path changed the exit to $EXWE"
 rm -f "$EX/FIXTURE.md"
@@ -94,8 +94,8 @@ echo "=== T128: off a repository the gate is silent, and a clone target that beg
 NR="$BASE/exposure-norepo"
 NRENG="$(mk_proj "$NR" NoRepo)"
 NRCEIL="$BASE"; command -v cygpath >/dev/null 2>&1 && NRCEIL="$(cygpath -m "$BASE")"
-GIT_CEILING_DIRECTORIES="$NRCEIL" node "$NRENG" doctor 2>&1 | grep -A1 "\[Exposure\]" | grep -q "ok" && pass "no repository, nothing published, the gate reads ok" || fail "the gate did not read ok off a repository"
-node "$NRENG" fetch-engine --repo --upload-pack=x >/dev/null 2>&1; NRX=$?
+GIT_CEILING_DIRECTORIES="$NRCEIL" node "$NRENG" doctor 2>&1 | grep -q "Exposure" && fail "the gate found something off a repository" || pass "no repository, nothing published, nothing found"
+node "$NRENG" fetch-engine --repo=--upload-pack=x >/dev/null 2>&1; NRX=$?
 [ "$NRX" = "5" ] && pass "a --repo that begins with a dash is refused before git sees it (exit 5)" || fail "dash-led --repo exit was $NRX (expected 5)"
 
 echo "=== T141: a kebab-case slug is not an API key, a mixed-case sk- token is, and a .env.<name>.example is an example ==="

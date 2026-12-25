@@ -3,7 +3,6 @@
 // (a clone, a restore, an untrack) stay with the module that owns that change.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { basename } from "node:path";
 
 const BUFFER = 1 << 26;
 
@@ -52,27 +51,4 @@ export function ignoredPaths(root, paths) {
   if (paths.length === 0) return new Set();
   const r = spawnSync("git", ["-C", root, "check-ignore", "--no-index", "-z", "--stdin"], { input: paths.join("\0"), encoding: "utf8", maxBuffer: BUFFER });
   return r.status === 0 ? new Set(r.stdout.split("\0").filter(Boolean)) : new Set();
-}
-
-// The last commit time, in seconds, of each file in one flat folder that git holds clean,
-// keyed by name. A checkout or clone stamps files with its own time, so a clean file's last
-// commit is the truer age. A file with edits, staged or not, is left out. Empty off a repository.
-export function cleanCommitTimes(root, relDir) {
-  const times = new Map();
-  try {
-    const dirty = new Set();
-    const fields = gitRead(root, ["status", "--porcelain", "-z", "--untracked-files=all", "--", relDir]).split("\0");
-    for (let i = 0; i < fields.length; i++) {
-      if (fields[i].length < 4) continue;
-      dirty.add(basename(fields[i].slice(3)));
-      if (/^[RC]/.test(fields[i])) i++; // a rename's source path follows as its own field
-    }
-    let at = 0;
-    for (const line of gitRead(root, ["log", "--format=@%ct", "--name-only", "--", relDir]).split("\n")) {
-      if (line.startsWith("@")) { at = Number(line.slice(1)); continue; }
-      const name = basename(line.trim());
-      if (line.trim() && !times.has(name) && !dirty.has(name)) times.set(name, at);
-    }
-  } catch { /* off a repository: no commit times */ }
-  return times;
 }

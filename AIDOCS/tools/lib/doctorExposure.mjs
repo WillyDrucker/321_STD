@@ -43,7 +43,6 @@ const HOME_PATH = /[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9_-][A-Za-z0-9_.-]*|\/(?:U
 const ALWAYS_LOCAL = [
   [/^AIDOCS\/ENV\/[^/]+_ENV_CODE\.md$/, "the code page ENV doc"],
   [/^AIDOCS\/ENV\/(?:.+\/)?(?:[^/]+\.(?:key|pem|p12|pfx|env)|id_rsa|id_ed25519)$/, "a credential file"],
-  [/^AIDOCS\/tools\/staging\/(?!\.gitkeep$)/, "a staging file"],
   [/^AIDOCS\/tools\/state\.json$/, "the engine state"],
   [/^AIDOCS\/[^/]+_SETUP_ARCHIVE\/(?!\.gitkeep$)/, "a setup archive"],
   [/^WDDOCS\/SESSION_HANDOFF[^/]*\.md$/, "the session handoff"],
@@ -57,7 +56,8 @@ const ALWAYS_LOCAL = [
 const PUBLIC_LOCAL = [
   [/^AIDOCS\/[^/]+_(?:MEMORY|MEMORY_EXTENDED|SESSION|SESSION_EXTENDED|BACKLOG|DEV-AUDIT|AUTO-PUSH)\.md$/, "project knowledge"],
   [/^AIDOCS\/[^/]+_ARCHIVE(?:\/(?!\.gitkeep$)|\.md$)/, "a pruned archive"],
-  [/^AIDOCS\/automemory\/(?!\.gitkeep$)/, "a rule or profile"],
+  [/^\.claude\/rules\/321_STD\//, "a shared rule"],
+  [/^AIDOCS\/automemory\/(?!\.gitkeep$)/, "an old note"],
   [/^AIDOCS\/ENV\/(?!\.gitkeep$)/, "an ENV doc"],
   [/^WDDOCS\/(?:ARCHIVE|DESIGN|IDEAS)\/(?!\.gitkeep$)/, "a WDDOCS doc"],
 ];

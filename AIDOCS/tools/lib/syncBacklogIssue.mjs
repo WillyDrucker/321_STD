@@ -12,7 +12,7 @@ import { readRegisteredFile, repoRoot } from "./paths.mjs";
 
 const PURPOSE = (project) => `**Purpose:** Long-term forward-looking direction only - items ${project} may pursue eventually, not immediate items marked for review. **Not a dumping ground.** Follow-ups, cross-track flags, and the next step of in-flight work do NOT belong here, those live in the SESSION track. A task is not a BACKLOG item just because it is not done yet. It is a BACKLOG item only when it is a "don't forget this at some point" rather than a "store these here for now".
 
-**Entries are added ONLY by the Update process** (\`/321 -Update\` / \`-UpdateMemory\`), never ad-hoc mid-task. This issue is a **generated mirror** of the project's BACKLOG file, which is the source of truth. Do not hand-edit this body - the next Update run overwrites it. To change an entry, change the file.
+**Entries are added ONLY by the Update process** (\`/321 -Update\`), never ad-hoc mid-task. This issue is a **generated mirror** of the project's BACKLOG file, which is the source of truth. Do not hand-edit this body - the next Update run overwrites it. To change an entry, change the file.
 
 Both sections are LIFO, newest on top.`;
 

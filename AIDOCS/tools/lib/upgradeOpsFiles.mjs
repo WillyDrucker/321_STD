@@ -1,13 +1,12 @@
 // upgradeOpsFiles.mjs - the manifest ops that change the project tree: skill_delete,
-// skill_rename, file_add_template, file_delete, automemory_add, and section_text_diff. Every
-// target is held to the project root, and a customizations[] path defers a destructive op,
-// which keeps it out of the journal so the run after the opt-out is dropped applies it.
+// skill_rename, file_add_template, file_delete, folder_add, and section_text_diff. Every target is
+// held to the project root, and a customizations[] path defers a destructive op, which keeps it out
+// of the journal so the run after the opt-out is dropped applies it.
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 
-import { overwriteSection } from "./mutators.mjs";
-import { AUTOMEMORY_SEED, autoMemoryRuntime, autoMemorySeed, customizedPaths, isContained } from "./paths.mjs";
+import { customizedPaths, isContained } from "./paths.mjs";
 
 // A manifest path resolved against the root, refused when it is absolute or escapes through
 // `..` or a link, so a typo or a hostile manifest cannot write outside the project.
@@ -92,43 +91,27 @@ export function applyFileDelete(op, index, _source, root, dryRun) {
   return { applied: true, note: `removed ${op.file}` };
 }
 
-export function applyAutoMemoryAdd(op, index, source, root, dryRun) {
-  // A basename, never a path or an empty value, which would write outside the seed or
-  // journal a no-op as applied.
-  if (!op.file || op.file !== basename(op.file)) {
-    throw new Error(`automemory_add: "${op.file}" must be a non-empty basename, not a path`);
-  }
-  const seedDir = autoMemorySeed(index);
-  const target = resolveContained("automemory_add", root, join(seedDir, op.file));
-  const sourceFile = join(source, AUTOMEMORY_SEED, op.file);
-  if (!existsSync(sourceFile)) throw new Error(`source seed missing ${op.file}`);
-
-  // The seed and the runtime are judged apart, so a seed already written never stops the
-  // runtime from catching up.
-  const seedMissing = !existsSync(target);
-  const externalAbs = autoMemoryRuntime(index);
-  const externalFile = externalAbs ? join(externalAbs, op.file) : null;
-  const externalMissing = externalFile != null && !existsSync(externalFile);
-
-  if (!seedMissing && !externalMissing) {
-    return { applied: false, note: `${op.file} already in seed${externalAbs ? " and external runtime" : ""}` };
-  }
-
+// A folder upstream ships and a project may go without. It's laid once: the journal keeps the op
+// from running again, so a project that deletes the folder has decided.
+export function applyFolderAdd(op, _index, source, root, dryRun) {
+  const target = resolveContained("folder_add", root, op.folder);
+  const from = join(source, op.folder);
+  if (!existsSync(from)) throw new Error(`folder_add: the fetched engine has no ${op.folder}`);
+  if (existsSync(target)) return { applied: false, note: `${op.folder} already there` };
   if (!dryRun) {
-    if (seedMissing) {
-      const dir = dirname(target);
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-      cpSync(sourceFile, target);
-    }
-    if (externalMissing) {
-      mkdirSync(externalAbs, { recursive: true });
-      cpSync(sourceFile, externalFile);
-    }
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(from, target, { recursive: true });
   }
-  const parts = [];
-  if (seedMissing) parts.push("seed");
-  if (externalMissing) parts.push("external runtime");
-  return { applied: true, note: `seeded automemory/${op.file} (${parts.join(" + ")})` };
+  return { applied: true, note: `added ${op.folder}` };
+}
+
+// A section's whole body replaced, from its "## " heading to the next one or the --- divider.
+function overwriteSection(content, heading, body) {
+  const lines = content.split("\n");
+  const head = lines.findIndex((l) => l.trim() === `## ${heading}`);
+  if (head < 0) throw new Error(`section "## ${heading}" not found`);
+  const after = lines.findIndex((l, i) => i > head && (/^## /.test(l) || l.trim() === "---"));
+  return [...lines.slice(0, head + 1), "", ...body.split("\n"), "", ...(after < 0 ? [] : lines.slice(after))].join("\n");
 }
 
 // One canonical section of a project data file replaced, the path carrying PROJECTNAME as

@@ -23,18 +23,6 @@
     "devaudit.audit": "./AIDOCS/PROJECTNAME_DEV-AUDIT.md",
     "autopush.config": "./AIDOCS/PROJECTNAME_AUTO-PUSH.md"
   },
-  "buckets": {
-    "updatememory.memory": [
-      "lifo"
-    ],
-    "updatesession.session": [
-      "lifo"
-    ],
-    "updatememory.backlog": [
-      "features",
-      "ideas"
-    ]
-  },
   "sizes": {
     "updatememory.memory": {
       "cap": 150,
@@ -51,25 +39,13 @@
     "updatesession.session_extended": {
       "cap": 800,
       "prune_to": 400
-    },
-    "updatememory.backlog": {
-      "cap": 100,
-      "prune_to": 50
     }
-  },
-  "auto_memory": {
-    "seed": "./AIDOCS/automemory",
-    "path": "",
-    "agents_mirror": false
-  },
-  "bigsix": {
-    "dep_manifest": "package.json"
   },
   "integrations": {
     "backlog_issue": null
   },
   "engine": {
-    "version": "0.1.30",
+    "version": "0.2.0",
     "upstream": "",
     "operations_applied": []
   },
@@ -81,57 +57,32 @@
       "autopush": {
         "flag": "-AutoPush",
         "body": "./AIDOCS/SKILL/SKILL_AUTO-PUSH.md",
-        "description": "Commit and push the project's work to its anchored remote, with .gitignore as the public/private gate. The skill is thin - it loads the auto-push file (autopush.config) and runs it. The generic capture / commit / push baseline and the project's release steps (version, CHANGELOG, build, deploy) live in that file, enriched at -Setup / reconcile."
-      },
-      "compact": {
-        "flag": "-Compact",
-        "body": "./AIDOCS/SKILL/SKILL_COMPACT.md",
-        "description": "Generate the instruction block for a /compact of this conversation, carrying the session's load-bearing state into the next context. Walks the current session arc, files touched, open items, constraints, and prints the block inside a fenced code box, instructions only, to paste after the /compact the user types."
+        "description": "Commit and push the finished work, follow the project's release steps, and show that it's live."
       },
       "devaudit": {
         "flag": "-DevAudit",
         "body": "./AIDOCS/SKILL/SKILL_DEV-AUDIT.md",
-        "description": "Audit the source against DEV-AUDIT.md. The skill is thin - the file is the contract. Default reports findings, -FULL applies fixes."
-      },
-      "setup": {
-        "flag": "-Setup",
-        "body": "./AIDOCS/SKILL/SKILL_SETUP.md",
-        "description": "Make a project usable. Auto-detects fresh-install vs migration. Fresh fills the Big 6 from code signals through the normal skills. Migration archives existing content, reinstalls the canonical structure, captures it back, and sets the reconcile gate for -Update. Deregistered at graduation."
+        "description": "Find what's really wrong with the code and the docs, and report it worst first. -FULL covers everything and fixes the clear findings."
       },
       "startwatcher": {
         "flag": "-StartWatcher",
         "body": "./AIDOCS/SKILL/SKILL_START-WATCHER.md",
-        "description": "Hold the conversation on the user's code page while they are away from the terminal. Registers this project's channel, picks up anything already waiting, then watches the channel in the background and wakes when their input lands, answers there in plain text and watches again. The first run in a project shows the channel and label it will register and waits for a yes. -INSTALL sets the project up on the page from the machine's settings. /321 -StopWatcher ends the watch."
+        "description": "Keep talking with the user on their code page while they're away from the PC. -INSTALL puts the project on the page. /321 -StopWatcher ends it."
       },
       "stopwatcher": {
         "flag": "-StopWatcher",
         "body": "./AIDOCS/SKILL/SKILL_STOP-WATCHER.md",
-        "description": "End the watch /321 -StartWatcher holds on the user's code page. Stops the running watcher with TaskStop and leaves the page as it is, the answer showing for the rest of its hour and the channel in the dropdown. -DELETE also takes the answer and the one before it down. -UNREGISTER takes the project off the page for good."
-      },
-      "updatememory": {
-        "flag": "-UpdateMemory",
-        "body": "./AIDOCS/SKILL/SKILL_UPDATE-MEMORY.md",
-        "description": "Distill durable observations into MEMORY (LIFO + Big-6 static sections) and manage BACKLOG (Features + Ideas). Auto-invokes -UpdateSession first so SESSION is current. Fills empty Big-6 sections from code + conversation + SESSION. Writes through the staging pipeline. BACKLOG is written ONLY here, never ad-hoc."
-      },
-      "updatereview": {
-        "flag": "-UpdateReview",
-        "body": "./AIDOCS/SKILL/SKILL_UPDATE-REVIEW.md",
-        "description": "Send what this project changed in the 321 system to the upstream's review queue, so a fix made mid-work reaches 321_STD without stopping the work. Lists the engine files, skill bodies, router, auto-memory rules, and DEV-AUDIT / AUTO-PUSH / AGENTS / CLAUDE changes made since the last -UpdateSync or the last send, adds the session's reasons, and writes one report into the 321_STD checkout's gitignored REVIEW/ folder. Text after the flag is kept as a note for the next send. -FULL widens the window to everything that differs. In the 321_STD checkout itself, the same flag reads the queue."
-      },
-      "updatesession": {
-        "flag": "-UpdateSession",
-        "body": "./AIDOCS/SKILL/SKILL_UPDATE-SESSION.md",
-        "description": "Refresh SESSION (Current State + LIFO) from this conversation. The project-history backbone log. Writes through the staging pipeline (validate + commit). BACKLOG and MEMORY static belong to -UpdateMemory. A user-facing change lands its CHANGELOG line here."
+        "description": "Stop watching the code page and leave it as it is. -DELETE also takes the answer down, -UNREGISTER takes the project off the page."
       },
       "updatesync": {
         "flag": "-UpdateSync",
         "body": "./AIDOCS/SKILL/SKILL_UPDATE-SYNC.md",
-        "description": "Refresh the project's engine code, skill bodies, router, manifest-driven structural changes, and canonical sections of project data file templates from its configured upstream. Reads engine.upstream, fetches, applies the manifest delta, copies engine-class paths with customization preservation, rebuilds dispatch, and runs doctor. Project-authored content is preserved. Canonical sections may update via section_text_diff manifest ops unless the file is in customizations[]. Offline or no upstream is a clean no-op."
+        "description": "Bring this project's copy of 321_STD up to date. The project's own notes, rules and commands stay as they are."
       },
       "update": {
         "flag": "-Update",
         "body": "./AIDOCS/SKILL/SKILL_UPDATE.md",
-        "description": "The daily driver. Chains -UpdateSession then -UpdateMemory in one pass so SESSION and MEMORY both refresh from this conversation. -FULL propagates to each lane's full-rebuild mode. A thin orchestrator on a routine run - each lane owns its own logic and its own staging commit. When the post-migration reconcile gate is set, the default run hands off to AIDOCS/tools/UPDATE-RECONCILE.md instead. The engine self-update path lives in /321 -UpdateSync, separate from this skill."
+        "description": "Bring the project's notes up to date, so a new session can take over without asking what happened. -FULL checks every section, not only what's new."
       }
     }
   }

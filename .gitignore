@@ -3,9 +3,7 @@ TEMP/
 *.tmp
 *.log
 
-# Onboarding: INSTALL/install.md + setup.md are tracked source - init copies them
-# into a target and they ship in the repo clone. Ignore only the runtime artifacts
-# (the fetched engine, with INSTALL.log caught by *.log above). graduate removes INSTALL/.
+# The fetched copy of 321_STD a sync works from.
 INSTALL/engine/
 
 # Setup migration archive: keep the empty folder for reference, ignore captured contents (transient, deleted after review)
@@ -16,14 +14,10 @@ AIDOCS/*_SETUP_ARCHIVE/*
 AIDOCS/ENV/*
 !AIDOCS/ENV/.gitkeep
 
-# Staging files (transient, written by the engine, cleared on commit). Keep the folder.
-AIDOCS/tools/staging/*
-!AIDOCS/tools/staging/.gitkeep
-
 # Persistent script state (machine-local). Auto-bootstrapped on first run.
 AIDOCS/tools/state.json
 
-# The review queue: reports projects send with /321 -UpdateReview. Each one quotes private
+# The review queue: reports projects send with the review command. Each one quotes private
 # project content (rules, diffs, notes), so none is ever published.
 /REVIEW/
 

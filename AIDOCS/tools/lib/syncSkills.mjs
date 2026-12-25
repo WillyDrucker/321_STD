@@ -3,12 +3,12 @@
 // placing its body and running the command, never a hand edit. upgrade runs the same rebuild
 // after its copy step.
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { fromRoot, indexPath } from "./paths.mjs";
+import { fromRoot, saveIndex } from "./paths.mjs";
 
-// "SKILL_UPDATE-SESSION.md" -> flag "-UpdateSession", key "updatesession". The router's
+// "SKILL_AUTO-PUSH.md" -> flag "-AutoPush", key "autopush". The router's
 // quick-ref and upgrade's rename report derive a flag the same way.
 export function flagFromFilename(file) {
   const stem = file.replace(/^SKILL_/, "").replace(/\.md$/, "");
@@ -43,12 +43,12 @@ export function registeredSkills(index) {
   return { router: index.skills?.router || "/321", dispatch };
 }
 
-export function cmdSyncSkills(index, args) {
+export function cmdSyncSkills(index, options) {
   const skills = registeredSkills(index);
   if (!skills) { console.error("sync-skills: paths.skills_bodies not registered"); process.exit(10); }
   index.skills = skills;
-  const dryRun = args.includes("--dry-run");
-  if (!dryRun) writeFileSync(indexPath(), `${JSON.stringify(index, null, 2)}\n`, "utf8");
+  const dryRun = options["dry-run"];
+  if (!dryRun) saveIndex(index);
   const flags = Object.values(skills.dispatch).map((d) => d.flag).join(", ") || "(none)";
   console.log(`sync-skills: ${Object.keys(skills.dispatch).length} skill(s) registered${dryRun ? " (dry-run)" : ""}: ${flags}`);
 }

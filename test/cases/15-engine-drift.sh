@@ -35,11 +35,11 @@ UDR="$BASE/cdUpgrade"
 UDRENG="$(mk_proj "$UDR" CdUpProj)"
 git_baseline "$UDR"
 UDRSRC="$BASE/cdUpgradeSrc"
-mk_src "$UDRSRC" --version 0.2.0 --empty-manifest
+mk_src "$UDRSRC" --version 9.9.9 --empty-manifest
 node "$UDRENG" fetch-engine --from "$UDRSRC" >/dev/null 2>&1
 UDROUT="$(node "$UDRENG" upgrade 2>&1)"
 echo "$UDROUT" | grep -q "engine version mismatch" && pass "upgrade tail surfaces the drift advisory after bumping the version uncommitted" || fail "upgrade did not surface the drift advisory (output: $UDROUT)"
-echo "$UDROUT" | grep -q "tree 0.2.0" && pass "upgrade drift advisory reports the freshly-bumped tree version (0.2.0)" || fail "upgrade drift advisory missing the new tree version (output: $UDROUT)"
+echo "$UDROUT" | grep -q "tree 9.9.9" && pass "upgrade drift advisory reports the freshly-bumped tree version (9.9.9)" || fail "upgrade drift advisory missing the new tree version (output: $UDROUT)"
 
 echo "=== T94: hash-aware copy reports the changed / identical / skipped split (not a flat 'copied') ==="
 HC="$BASE/cdHashCopy"

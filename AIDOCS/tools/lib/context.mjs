@@ -1,12 +1,13 @@
-// context.mjs - one read for the routine -Update pass: the repository's branch, short
-// status and recent subjects (or "none" for a project that is not a repository), then
-// each lane's watermark and recent slugs. One command keeps the path the prime goal
-// protects lean. Read-only. Backs the `context` CLI command.
+// context.mjs - where an update starts, backing the `context` command: when the notes were last
+// updated, what came since in the dependencies and the repository, and what was said since then
+// that this session no longer has in front of it. It notes when it read, for mark to go by.
 
+import { dependencyChange } from "./dependencies.mjs";
 import { gitRead } from "./git.mjs";
 import { repoRoot } from "./paths.mjs";
-import { loadState } from "./state.mjs";
-import { lanesFromArgs, printWatermark } from "./watermark.mjs";
+import { coveredTo, loadState, saveState, sessionId } from "./state.mjs";
+import { localTime, plural, wordCount } from "./text.mjs";
+import { saidSince } from "./transcript.mjs";
 
 const STATUS_LINES = 20;
 const LOG_LINES = 10;
@@ -17,7 +18,7 @@ const clip = (line) => (line.length > SUBJECT_CHARS ? `${line.slice(0, SUBJECT_C
 
 function repositoryLines(root) {
   try { gitRead(root, ["rev-parse", "--is-inside-work-tree"]); }
-  catch { return ["repository: none (measure from the project's own instruments)"]; }
+  catch { return ["repository: none"]; }
   let branch = "detached or unborn";
   try { branch = gitRead(root, ["symbolic-ref", "--short", "HEAD"]).trim(); } catch { /* best-effort */ }
   const status = gitRead(root, ["status", "--porcelain"]).trimEnd().split("\n").filter(Boolean);
@@ -31,7 +32,20 @@ function repositoryLines(root) {
   return out;
 }
 
-export function cmdContext(args) {
+// The count comes first and the messages last, so output a tool cuts short still says what's missing.
+export function cmdContext() {
+  const state = loadState();
+  const read = { at: new Date().toISOString(), by: sessionId() };
+  const last = Date.parse(state.updatesession?.last_committed_at);
+  const { rows, found } = saidSince(coveredTo(state));
+  saveState({ ...state, conversation: { ...state.conversation, read } });
+  console.log(last ? `notes: last updated ${localTime(last)}` : "notes: no update on record here, so this covers the last 7 days");
+  if (rows.length > 0) {
+    const words = rows.reduce((n, r) => n + wordCount(r.text), 0);
+    console.log(`said since then, and no longer in front of you: ${rows.length} ${plural(rows.length, "message", "messages")}, ${words} words, at the end of this output. Read them all.`);
+  } else console.log(found ? "said since then: all of it is still in front of you." : "said since then: this session has no transcript here that reads, so go by what you have in front of you.");
+  const change = dependencyChange(state);
+  if (change) console.log(change);
   for (const line of repositoryLines(repoRoot())) console.log(line);
-  printWatermark(loadState(), lanesFromArgs("context", args));
+  for (const r of rows) console.log(`\n[${localTime(r.at)}] ${r.who.toUpperCase()}: ${r.text}`);
 }

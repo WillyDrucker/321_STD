@@ -1,38 +1,23 @@
-// graduate.mjs - ends onboarding, backing the `graduate` command: the -Setup body goes, the
-// dispatch is rebuilt without it, INSTALL/ is removed, and the project is marked graduated so a
-// later sync never brings -Setup back. Refused while a reconcile is pending, so a project never
-// sheds its onboarding before it has distilled.
+// graduate.mjs - ends the setup, backing the `graduate` command: what 321 put into INSTALL goes, and
+// the project is marked as set up, so every later sync cleans up after itself and old setup
+// archives clear.
 
-import { existsSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, rmdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 
-import { fromRoot, indexPath } from "./paths.mjs";
-import { reconcileRouterQuickRef } from "./routerQuickRef.mjs";
-import { reconcilePending } from "./state.mjs";
-import { registeredSkills } from "./syncSkills.mjs";
+import { fromRoot, saveIndex } from "./paths.mjs";
 
-export function cmdGraduate(index, args) {
-  if (reconcilePending() && !args.includes("--force")) {
-    console.error("graduate: refusing while reconcile_pending is set. Run /321 -Update to distill first, or --force for manual recovery.");
-    process.exit(18);
-  }
-  const setupBody = fromRoot("AIDOCS/SKILL/SKILL_SETUP.md");
-  const removedSetup = existsSync(setupBody);
-  if (removedSetup) unlinkSync(setupBody);
-  const skills = registeredSkills(index);
-  if (skills) index.skills = skills;
-  else delete index.skills?.dispatch?.setup;
-  index.graduated = true;
-  writeFileSync(indexPath(), `${JSON.stringify(index, null, 2)}\n`, "utf8");
+// Takes these out of INSTALL. A project's own files stay, and the folder with them, and a link isn't
+// followed to what it leads to.
+export function clearInstall(names) {
+  const dir = fromRoot("INSTALL");
+  if (!existsSync(dir) || lstatSync(dir).isSymbolicLink()) return;
+  for (const name of names) rmSync(join(dir, name), { recursive: true, force: true });
+  if (readdirSync(dir).length === 0) rmdirSync(dir);
+}
 
-  // The router would advertise -Setup until the next upgrade's copy, so its line goes now.
-  const routerReport = reconcileRouterQuickRef(index);
-  const install = fromRoot("INSTALL");
-  const removedInstall = existsSync(install);
-  if (removedInstall) rmSync(install, { recursive: true, force: true });
-
-  console.log(`graduate: -Setup ${removedSetup ? "deregistered" : "absent"}, INSTALL/ ${removedInstall ? "removed" : "absent"}, marked graduated.`);
-  if (routerReport?.dropped.length > 0) {
-    console.log(`  router: pruned ${routerReport.dropped.length} stale quick-ref line(s) (${routerReport.dropped.join(", ")})`);
-  }
-  console.log("  run doctor to confirm the steady surface.");
+export function cmdGraduate(index) {
+  saveIndex({ ...index, graduated: true });
+  clearInstall(["setup.md", "engine"]);
+  console.log(`graduate: the setup is done${existsSync(fromRoot("INSTALL")) ? ". INSTALL holds files of the project's own, so it stays" : ""}.`);
 }

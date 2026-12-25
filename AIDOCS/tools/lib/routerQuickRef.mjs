@@ -1,7 +1,7 @@
 // routerQuickRef.mjs - keeps the router's "How to invoke" block honest: a /321 -Flag line whose
-// skill body is gone (a graduated -Setup, a skill_delete) is dropped. The live flags come from
-// the bodies on disk, never the registry, which lags the copy step mid-upgrade. New lines arrive
-// with upstream's router copy, so this only prunes. upgrade and graduate run it.
+// skill body is gone (a skill_delete) is dropped. The live flags come from the bodies on disk,
+// never the registry, which lags the copy step mid-upgrade. New lines arrive with upstream's
+// router copy, so this only prunes. upgrade runs it.
 
 import { readFileSync, writeFileSync } from "node:fs";
 

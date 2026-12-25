@@ -7,4 +7,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Composed by `/321 -AutoPush` at release. User-readable tone, bold lead sentences, no jargon, no version numbers in subjects.
 
-(no versions yet - the first user-facing line opens `## [Unreleased]` here through `-UpdateSession`, and `/321 -AutoPush` dates it as `## [<VERSION>] - <YYYY-MM-DD>` at ship time)
+(no versions yet - `/321 -Update` opens `## [Unreleased]` here with the first line a user would notice, and `/321 -AutoPush` dates it as `## [<VERSION>] - <YYYY-MM-DD>` when it ships)

@@ -1,0 +1,12 @@
+{
+  "name": "321DONE",
+  "description": "The 321 standard's plugin for Claude Code",
+  "owner": { "name": "321Done" },
+  "plugins": [
+    {
+      "name": "321_STD",
+      "source": "./plugin",
+      "description": "Makes /321 -Compact compact the session by itself, and tells every compaction what to keep"
+    }
+  ]
+}

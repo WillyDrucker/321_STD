@@ -1,0 +1,5 @@
+{
+  "name": "321_STD",
+  "description": "Makes /321 -Compact compact the session by itself, and tells every compaction what to keep",
+  "author": { "name": "321Done" }
+}

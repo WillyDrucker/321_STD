@@ -1,32 +1,28 @@
-// review.mjs - the script half of /321 -UpdateReview. In a project it lists what changed in
-// the 321 system files inside the window (since the last sync or the last send), keeps the
-// session's notes, and sends one report into the upstream checkout's gitignored REVIEW/
-// queue. In the upstream it lists that queue and files a read report under REVIEW/DONE/.
+// review.mjs - carries a project's changes to the shared files back upstream, backing the `review`
+// command. In a project it lists what changed since the last sync or send, keeps the session's
+// notes, and sends one report into the upstream checkout's gitignored REVIEW/ queue. In the
+// upstream it lists that queue and files a read report under REVIEW/DONE/.
 
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
-import { flag } from "./args.mjs";
 import { gitExit, gitOutput } from "./git.mjs";
-import { AUTOMEMORY_SEED, autoMemoryRuntime, autoMemorySeed, ENGINE_CLASS, fileStamp, fromRoot, RULE_FILE, readJSON, repoRoot, stagingDir } from "./paths.mjs";
+import { ENGINE_CLASS, fromRoot, readJSON, repoRoot } from "./paths.mjs";
 import { loadState, saveState } from "./state.mjs";
 import { frontmatterField } from "./syncSkills.mjs";
+import { fileStamp, localTime } from "./text.mjs";
 
-// Machine-local files, and the seed's rules, which the auto-memory pass reads per rule.
-const NOT_ENGINE = [/^AIDOCS\/tools\/state\.json$/, /^AIDOCS\/tools\/staging\//, new RegExp(`^${AUTOMEMORY_SEED}/`), /(^|\/)node_modules(\/|$)/];
+// Files that belong to this PC.
+const NOT_ENGINE = [/^AIDOCS\/tools\/state\.json$/, /(^|\/)node_modules(\/|$)/];
 const DIFF_LINES = 150;
 const KINDS = [
   ["edited upstream file", "Edited upstream files"],
-  ["edited shipped rule", "Edited shipped rules"],
-  ["project rule", "Project rules, new or changed"],
   ["project doc", "Project docs with canonical parts"],
   ["project file", "Project files in the engine folders"],
 ];
 
-const notesPath = () => join(stagingDir(), "review-notes.md");
-const pad = (n) => String(n).padStart(2, "0");
-const when = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const since = (win) => (win.at ? `since ${when(win.at)} (${win.label})` : win.label);
+const notesPath = () => fromRoot("TEMP/review-notes.md");
+const since = (win) => (win.at ? `since ${localTime(win.at)} (${win.label})` : win.label);
 const queued = (root) => { const d = join(root, "REVIEW"); return existsSync(d) ? readdirSync(d).filter((f) => f.endsWith(".md")).sort() : []; };
 
 // The project's last commit that moved engine.version: the base its own diffs read from,
@@ -111,9 +107,7 @@ function describe(abs) {
 }
 
 // One entry per changed file: its kind, the name --skip matches, the absolute path, and the
-// evidence (a diff against what upstream shipped, or the body of something new). A rule
-// counts once across both auto-memory homes, its newer copy standing for it. Profiles and
-// the rule index never leave the project.
+// evidence, a diff against what upstream shipped or what the file says it's for.
 function collect(index, root, upstream, win) {
   const items = [];
   const base = syncCommit(root);
@@ -128,18 +122,6 @@ function collect(index, root, upstream, win) {
     }
     const d = diff(root, base, rel, up, abs);
     if (d) items.push({ kind: "edited upstream file", name: rel, abs, diff: d });
-  }
-  const seedDir = fromRoot(autoMemorySeed(index));
-  const rtDir = autoMemoryRuntime(index);
-  const rules = (d) => (d && existsSync(d) ? readdirSync(d).filter((n) => RULE_FILE.test(n)) : []);
-  for (const n of [...new Set([...rules(seedDir), ...rules(rtDir)])].sort()) {
-    const abs = [join(seedDir, n), rtDir && join(rtDir, n)].filter((p) => p && existsSync(p))
-      .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
-    if (!fresh(abs) || shippedBefore(upstream, `${AUTOMEMORY_SEED}/${n}`, abs)) continue;
-    const shipped = upstream ? join(upstream, AUTOMEMORY_SEED, n) : null;
-    if (!shipped || !existsSync(shipped)) { items.push({ kind: "project rule", name: n, abs, body: readFileSync(abs, "utf8") }); continue; }
-    const d = diff(root, null, n, shipped, abs);
-    if (d) items.push({ kind: "edited shipped rule", name: n, abs, diff: d });
   }
   const docs = [index.files?.["devaudit.audit"], index.files?.["autopush.config"], index.paths?.agents_md, index.paths?.claude_md];
   for (const rel of docs.filter(Boolean).map((r) => r.replace(/^\.\//, ""))) {
@@ -159,7 +141,7 @@ function collect(index, root, upstream, win) {
 function report(index, root, win, items, notes) {
   const name = index.project_name;
   const out = [`# ${name} review`, "", `**Purpose:** What ${name} changed in the 321 system files ${since(win)}, queued for review upstream. Paths are absolute on the machine that sent it, so read anything cut short in place.`, ""];
-  out.push(`- **Project:** ${name} at ${root}, engine ${index.engine?.version}, privacy ${index.privacy}`, `- **Sent:** ${when(Date.now())}`, "");
+  out.push(`- **Project:** ${name} at ${root}, engine ${index.engine?.version}, privacy ${index.privacy}`, `- **Sent:** ${localTime(Date.now())}`, "");
   out.push("## Notes from the session", "", notes || "(none)", "");
   for (const [kind, heading] of KINDS) {
     const group = items.filter((it) => it.kind === kind);
@@ -168,7 +150,6 @@ function report(index, root, win, items, notes) {
     for (const it of group) {
       out.push(`### ${it.name}`, "", `\`${it.abs}\``, "");
       if (it.diff) out.push("````diff", it.diff, "````", "");
-      if (it.body) out.push("````markdown", it.body.trimEnd(), "````", "");
       if (it.note) out.push(it.note, "");
     }
   }
@@ -189,9 +170,9 @@ function summarize(items, notes, win, upstream) {
 }
 
 function addNote(text) {
-  if (!text?.trim()) { console.log("review: --note needs the text to keep."); process.exit(2); }
-  mkdirSync(stagingDir(), { recursive: true });
-  appendFileSync(notesPath(), `- ${when(Date.now())}: ${text.trim()}\n`, "utf8");
+  if (!text.trim()) { console.log("review: --note needs the text to keep."); process.exit(2); }
+  mkdirSync(dirname(notesPath()), { recursive: true });
+  appendFileSync(notesPath(), `- ${localTime(Date.now())}: ${text.trim()}\n`, "utf8");
   const count = readFileSync(notesPath(), "utf8").split("\n").filter((l) => l.startsWith("- ")).length;
   console.log(`review: note kept (${count} waiting for the next send).`);
 }
@@ -219,14 +200,15 @@ function send(index, root, upstream, win, items, notes) {
 }
 
 // The upstream side: the reports waiting, or one filed as read under REVIEW/DONE/.
-function upstreamSide(root, args) {
-  const done = flag(args, "--done");
-  if (args.includes("--done")) {
-    const file = basename(done || "");
+function upstreamSide(root, done) {
+  if (done !== undefined) {
+    const file = basename(done);
     const from = join(root, "REVIEW", file);
     if (!file || !existsSync(from)) { console.log(`review: no "${file}" waiting in REVIEW/.`); process.exit(2); }
     mkdirSync(join(root, "REVIEW", "DONE"), { recursive: true });
-    renameSync(from, join(root, "REVIEW", "DONE", file));
+    let to = join(root, "REVIEW", "DONE", file);
+    for (let n = 2; existsSync(to); n++) to = join(root, "REVIEW", "DONE", file.replace(/\.md$/i, `-${n}.md`));
+    renameSync(from, to);
     console.log(`review: ${file} filed under REVIEW/DONE/.`);
     return;
   }
@@ -236,18 +218,18 @@ function upstreamSide(root, args) {
   for (const f of waiting) console.log(`  ${join(root, "REVIEW", f)}`);
 }
 
-export function cmdReview(index, args) {
+export function cmdReview(index, options) {
   const root = repoRoot();
-  if (index.privacy === "full") return upstreamSide(root, args);
-  if (args.includes("--note")) return addNote(flag(args, "--note"));
-  const to = flag(args, "--to");
+  if (index.privacy === "full") return upstreamSide(root, options.done);
+  if (options.note !== undefined) return addNote(options.note);
+  const { to } = options;
   const upstream = findUpstream(index, root, to);
   if (to && !upstream) { console.log(`review: ${to} is not a 321 upstream checkout (no AIDOCS/_index.json with privacy "full").`); process.exit(2); }
-  const win = openWindow(root, args.includes("--all"));
-  const skip = new Set((flag(args, "--skip") || "").split(",").map((s) => s.trim()).filter(Boolean));
+  const win = openWindow(root, options.all);
+  const skip = new Set((options.skip ?? "").split(",").map((s) => s.trim()).filter(Boolean));
   const items = collect(index, root, upstream, win).filter((it) => !skip.has(it.name));
   const notes = existsSync(notesPath()) ? readFileSync(notesPath(), "utf8").trim() : "";
-  if (args.includes("--send")) send(index, root, upstream, win, items, notes);
+  if (options.send) send(index, root, upstream, win, items, notes);
   else summarize(items, notes, win, upstream);
 }
 
@@ -255,5 +237,5 @@ export function cmdReview(index, args) {
 export function reviewQueue(index) {
   if (index.privacy !== "full") return [];
   const waiting = queued(repoRoot());
-  return waiting.length ? [`${waiting.length} report(s) waiting in REVIEW/, read them with /321 -UpdateReview: ${waiting.join(", ")}`] : [];
+  return waiting.length ? [`${waiting.length} report(s) waiting in REVIEW/ (run review to list them): ${waiting.join(", ")}`] : [];
 }

@@ -16,8 +16,9 @@ Options, each also read from its environment variable:
   --name NAME    STD321_NAME     the project name: a letter or digit, then letters, digits, _ or -.
                                  Default: the target folder's name.
   --repo URL     STD321_REPO     the engine repo cloned when no local engine is found.
-  --privacy M    STD321_PRIVACY  private (the default) tracks the project's memory, auto-memory,
-                                 and WDDOCS. public keeps them local. The engine is tracked either way.
+  --privacy M    STD321_PRIVACY  private (the default) tracks the project's notes, the rules and
+                                 WDDOCS. public keeps them local. The engine is tracked either way.
+  --no-rules     STD321_NO_RULES leave the shared rules out. As a variable, any value will do.
 EOF
 }
 
@@ -25,6 +26,7 @@ NAME="${STD321_NAME:-}"
 TARGET="${STD321_TARGET:-.}"
 REPO="${STD321_REPO:-https://github.com/WillyDrucker/321_STD.git}"
 PRIVACY="${STD321_PRIVACY:-}"
+NO_RULES="${STD321_NO_RULES:-}"
 
 require_flag_value() { if [ -z "${2:-}" ] || [ "${2#--}" != "$2" ]; then echo "Missing value for $1" >&2; exit 1; fi; }
 while [ $# -gt 0 ]; do
@@ -33,6 +35,7 @@ while [ $# -gt 0 ]; do
     --target)  require_flag_value "$1" "${2:-}"; TARGET="$2"; shift 2 ;;
     --repo)    require_flag_value "$1" "${2:-}"; REPO="$2"; shift 2 ;;
     --privacy) require_flag_value "$1" "${2:-}"; PRIVACY="$2"; shift 2 ;;
+    --no-rules) NO_RULES=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
@@ -58,11 +61,6 @@ for marker in ".claude/skills/321" "AIDOCS" "AGENTS.md" "CLAUDE.md" "package.jso
   if [ -e "$TARGET/$marker" ]; then existing=true; break; fi
 done
 
-# Distinguish an existing 321 install (registry present) from a generic existing project,
-# so the install can point users at the lighter -UpdateSync path for an engine-only refresh.
-existing321=false
-if [ -f "$TARGET/AIDOCS/_index.json" ]; then existing321=true; fi
-
 # Engine source: the repo this script ships in if it carries the engine,
 # otherwise a shallow clone of REPO into a temp dir we remove afterward.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo "")"
@@ -84,22 +82,13 @@ echo "  Target: $TARGET"
 echo "  Name:   $NAME"
 echo ""
 
-if [ "$existing321" = true ]; then
-  echo "Note: an existing 321 install was detected at $TARGET."
-  echo "  For an engine-only refresh, /321 -UpdateSync (from the project) is the lighter path."
-  echo "  Continuing with the full install - it is write-if-missing, your data files are preserved."
-  echo ""
-fi
-
 echo "Scaffolding..."
-# Pass --upstream so init records the install source into engine.upstream (write-if-empty)
-# in one pass, no post-init shell rewrite. A user-customized upstream (a fork URL) survives
-# because init only writes when the current value is empty.
-if [ -n "$PRIVACY" ]; then
-  node "$ENGINE/AIDOCS/tools/engine.mjs" init "$TARGET" --name "$NAME" --privacy "$PRIVACY" --upstream "$REPO"
-else
-  node "$ENGINE/AIDOCS/tools/engine.mjs" init "$TARGET" --name "$NAME" --upstream "$REPO"
-fi
+# init records where this came from, so a later sync knows where to fetch. It stops where 321 is
+# set up already.
+set -- init "$TARGET" --name "$NAME" --upstream "$REPO"
+if [ -n "$PRIVACY" ]; then set -- "$@" --privacy "$PRIVACY"; fi
+if [ -n "$NO_RULES" ]; then set -- "$@" --no-rules; fi
+node "$ENGINE/AIDOCS/tools/engine.mjs" "$@"
 
 cd "$TARGET"
 
@@ -125,9 +114,9 @@ fi
 echo ""
 echo "321 engine installed at $TARGET"
 echo ""
-echo "Next: setup (fresh fill or migration) finishes onboarding and is part of the install."
-echo "  An assistant driving this install continues into INSTALL/setup.md now."
-echo "  Standalone: open the project and have your assistant run INSTALL/setup.md."
+echo "Next: setup, which is part of the install."
+echo "  An assistant running this continues with INSTALL/setup.md now."
+echo "  Running it yourself? Open the project and ask your assistant to follow INSTALL/setup.md."
 # Explicit success exit so a downstream harness sees 0. Doctor's exit was already
 # consumed by the `if ! ... doctor` guard above on the existing-project path.
 exit 0

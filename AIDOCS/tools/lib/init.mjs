@@ -1,156 +1,99 @@
 // init.mjs - lays the 321 skeleton into a target, backing the `init` command. The template is this
-// repository's own tree, real formed files rather than strings in code: the engine, the skill
-// bodies, the router, and the runbooks copy verbatim, and the scaffold copies with the source
-// name replaced. The run ends by pointing at the setup that continues the install.
+// repository's own tree, real formed files rather than strings in code: the engine, the runbooks,
+// the shared rules and the router copy verbatim, and the scaffold copies with the source name
+// replaced. The run ends by pointing at the setup that continues the install.
 
-import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
-import { flag, validName } from "./args.mjs";
-import { PRIVACY_MODES } from "./gitignore.mjs";
-import { recallMemoryPath, recallPrivacy, recallUpstream } from "./initRecall.mjs";
+import { applyPrivacy, PRIVACY_MODES } from "./gitignore.mjs";
 import { scaffoldFiles, writeScaffolds } from "./initScaffold.mjs";
-import { installLog } from "./installLog.mjs";
-import { AUTOMEMORY_SEED, canonicalPath, claudeMemoryDir, fromHomeRef, ROUTER, readJSON, SOURCE_ROOT, toHomeRef } from "./paths.mjs";
+import { canonicalPath, ENGINE_CLASS, isContained, ROUTER, RULES, readJSON, SOURCE_ROOT } from "./paths.mjs";
 
-const STOCK_DIRS = ["WDDOCS/DESIGN", "WDDOCS/ARCHIVE", "WDDOCS/RELEASES", "WDDOCS/IDEAS", "AIDOCS/ENV", "AIDOCS/tools/staging", "TEMP"];
+const STOCK_DIRS = ["WDDOCS/DESIGN", "WDDOCS/ARCHIVE", "WDDOCS/RELEASES", "WDDOCS/IDEAS", "AIDOCS/ENV", "TEMP"];
+const archiveOf = (name) => `AIDOCS/${name}_SETUP_ARCHIVE`;
 
-// The project names behind the AIDOCS data docs (<NAME>_MEMORY.md, <NAME>_SESSION.md).
-function dataDocNames(aidocsDir) {
-  try { return readdirSync(aidocsDir).map((f) => f.match(/^(.+)_(?:MEMORY|SESSION)\.md$/)?.[1]).filter(Boolean); }
-  catch { return []; }
+// A letter or a digit, then letters, digits, _ and -, so a name never carries a separator into a
+// path like AIDOCS/<name>_SETUP_ARCHIVE. A leading digit is real (321DONE-web, 9to5).
+const validName = (name) => typeof name === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name);
+
+// Whether there's a project here already. The judgment on each file is the setup's.
+const holdsProject = (target) => ["AGENTS.md", "CLAUDE.md", "README.md", "package.json", "src", "AIDOCS"].some((p) => existsSync(join(target, p)));
+
+function refuse(message) { console.error(`init: ${message}`); process.exit(5); }
+
+// Laying the files again would replace the runbooks and scripts a project has changed, and anything
+// of the project's own under a name the setup uses would go with the setup. A linked folder would
+// carry the files out of the project.
+function refuseIfTaken(target, shared) {
+  const has = (rel) => existsSync(join(target, rel));
+  if (has("AIDOCS/_index.json")) refuse("321 is already set up here. /321 -UpdateSync brings it up to date.");
+  const notes = has("AIDOCS") && readdirSync(join(target, "AIDOCS")).some((f) => /_(?:MEMORY|SESSION)\.md$/.test(f));
+  if (has(ROUTER) || notes) refuse(`321 was set up here, but AIDOCS/_index.json is gone. Bring it back first, from git or a backup. If a first install stopped halfway, delete ${ROUTER} and run this again.`);
+  const guides = [target, SOURCE_ROOT].map((root) => join(root, "INSTALL", "setup.md"));
+  const [theirs, ours] = guides.map((path) => (existsSync(path) ? readFileSync(path, "utf8") : null));
+  if (has("INSTALL/engine") || (theirs !== null && theirs !== ours)) refuse("the setup needs INSTALL/setup.md and INSTALL/engine for itself, and one of them is there already. Move it first.");
+  const linked = shared.find((rel) => !isContained(target, join(target, rel)));
+  if (linked) refuse(`${linked} leads out of the project through a link. Take the link out first.`);
 }
 
-// Recognition by existence alone, so a malformed registry still reads as existing. The per-file
-// judgment is the -Setup pass's, made safe there by migrate-archive.
-function recognizeTarget(target) {
-  const has = (...p) => existsSync(join(target, ...p));
-  if (existsSync(dirname(join(target, ROUTER))) || has("AIDOCS", "_index.json") || dataDocNames(join(target, "AIDOCS")).length > 0) {
-    return "existing-321";
+// The shared files and the setup guide hold no project data, so they always copy. This PC's record
+// of updates and a fetched engine stay behind. A rules folder that's there already goes into the
+// setup's archive first, in case someone changed it.
+function layEngine(target, name, shared) {
+  if (shared.includes(RULES) && existsSync(join(target, RULES))) cpSync(join(target, RULES), join(target, archiveOf(name), basename(RULES)), { recursive: true });
+  for (const rel of [...shared, "INSTALL"]) {
+    if (!existsSync(join(SOURCE_ROOT, rel))) continue;
+    mkdirSync(dirname(join(target, rel)), { recursive: true });
+    cpSync(join(SOURCE_ROOT, rel), join(target, rel), { recursive: true, filter: (src) => !["state.json", "engine"].includes(basename(src)) });
   }
-  if (has("AGENTS.md") || has("CLAUDE.md") || has("README.md") || has("package.json") || has("src") || has("AIDOCS")) {
-    return "generic-existing";
-  }
-  return "fresh";
 }
 
-// An explicit path wins, then a reinstall's recorded one, then the derived default. Recording the
-// result rather than re-deriving it shields a project from a change in Claude Code's folder keys.
-function resolveMemoryPath(args, target, name) {
-  const explicit = flag(args, "--memory-path") || process.env.STD321_MEMORY_PATH;
-  if (explicit) return resolve(process.cwd(), explicit);
-  const recalled = recallMemoryPath(target, name);
-  return recalled ? fromHomeRef(recalled) : claudeMemoryDir(target);
-}
-
-// The engine, the skill bodies, the router, and the onboarding runbooks hold no project data, so
-// they always copy. A dogfooded source's machine-local state, fetched engine, and install log
-// never travel. Auto-memory does hold project data, so it is laid only when absent or forced,
-// and a bootstrap install keeps the project's rules for migrate-archive to capture.
-function layEngine(target, force) {
-  const without = (...names) => (src) => !names.includes(basename(src));
-  mkdirSync(join(target, "AIDOCS"), { recursive: true });
-  cpSync(join(SOURCE_ROOT, "AIDOCS", "tools"), join(target, "AIDOCS", "tools"), { recursive: true, filter: without("state.json", "staging") });
-  const automemory = join(target, AUTOMEMORY_SEED);
-  if (force || !existsSync(automemory)) cpSync(join(SOURCE_ROOT, AUTOMEMORY_SEED), automemory, { recursive: true });
-  cpSync(join(SOURCE_ROOT, "AIDOCS", "SKILL"), join(target, "AIDOCS", "SKILL"), { recursive: true });
-  if (existsSync(join(SOURCE_ROOT, ROUTER))) {
-    mkdirSync(dirname(join(target, ROUTER)), { recursive: true });
-    cpSync(join(SOURCE_ROOT, ROUTER), join(target, ROUTER));
-  }
-  const runbooks = join(SOURCE_ROOT, "INSTALL");
-  if (existsSync(runbooks)) cpSync(runbooks, join(target, "INSTALL"), { recursive: true, filter: without("engine", "INSTALL.log") });
-  return automemory;
-}
-
-// Stock folders kept by a .gitkeep, the SETUP_ARCHIVE migrate-archive moves into among them. A
-// public project gates auto-memory's content, so a .gitkeep keeps its folder in the skeleton.
-function layStockDirs(target, name, privacy, automemory) {
-  for (const d of [...STOCK_DIRS, `AIDOCS/${name}_SETUP_ARCHIVE`]) {
+// Stock folders kept by a .gitkeep, the archive the setup copies old notes into among them.
+function layStockDirs(target, name) {
+  for (const d of [...STOCK_DIRS, archiveOf(name)]) {
     mkdirSync(join(target, d), { recursive: true });
     writeFileSync(join(target, d, ".gitkeep"), "", "utf8");
   }
-  if (privacy === "public") {
-    mkdirSync(automemory, { recursive: true });
-    writeFileSync(join(automemory, ".gitkeep"), "", "utf8");
-  }
 }
 
-// The seed copied into the runtime write-if-missing, so an existing project's live rules are
-// never replaced. The sync and the reconcile pass settle the rest.
-function seedExternalMemory(seedDir, externalAbs) {
-  if (!existsSync(seedDir)) return 0;
-  mkdirSync(externalAbs, { recursive: true });
-  let n = 0;
-  for (const f of readdirSync(seedDir)) {
-    const dst = join(externalAbs, f);
-    if (f === ".gitkeep" || existsSync(dst)) continue;
-    cpSync(join(seedDir, f), dst, { recursive: true });
-    n++;
-  }
-  return n;
-}
-
-// Setup continues straight from the install: the migration archives rather than deletes and
-// parks at the reconcile gate, so it is safe to run unasked. FRICTION: a "Next: /321 -Setup"
-// wording made an AI-driven install stop and ask.
-function printNextStep(kind, name, target) {
-  if (kind === "fresh") {
-    console.log("  fresh project. Next: continue into setup - execute INSTALL/setup.md to fill the Big 6 from your code.");
-  } else if (kind === "existing-321") {
-    console.log("  recognized an existing 321 project. Existing content preserved. Next: execute INSTALL/setup.md now to migrate it.");
-    console.log(`  Run it through automatically - do not ask how to proceed and do not overwrite. It archives into AIDOCS/${name}_SETUP_ARCHIVE (move, never delete - the recovery net, so no git backup is needed) and parks at the reconcile gate, which is the only stop.`);
-  } else {
-    console.log("  recognized an existing project (no 321 yet). Your files are untouched. Next: continue into setup - execute INSTALL/setup.md to capture it (automatic, non-destructive).");
-  }
+// Setup continues straight from the install, and nothing in it overwrites the project's own files.
+// FRICTION: a "Next: /321 -Setup" wording made an AI-driven install stop and ask.
+function printNextStep(existing, target) {
+  console.log(`  ${existing ? "There was a project here already, and its files were kept" : "This is a new project"}. Next: continue into setup now and follow INSTALL/setup.md.`);
   console.log(`  doctor: node "${join(target, "AIDOCS", "tools", "engine.mjs")}" doctor`);
 }
 
-export function cmdInit(args) {
-  const targetArg = args[0];
-  if (!targetArg || targetArg.startsWith("--")) {
-    console.error("init requires a target directory as the first argument. Usage: init <target-dir> --name <PROJECT>");
+export function cmdInit(_index, options, [folder]) {
+  if (!folder) {
+    console.error("init requires the project's folder as the first argument. Usage: init <folder> --name <PROJECT>");
     process.exit(5);
   }
-  const name = flag(args, "--name");
+  const { name, force } = options;
   if (!validName(name)) {
     console.error("init requires --name <PROJECT> (start with a letter or digit, then letters / digits / _ / - only).");
     process.exit(5);
   }
-  const force = args.includes("--force");
-  const target = resolve(process.cwd(), targetArg);
-  if (canonicalPath(SOURCE_ROOT) === canonicalPath(target)) { console.error("init: refusing to scaffold over the source project."); process.exit(5); }
-  const privacy = flag(args, "--privacy") || recallPrivacy(target, name);
-  if (!PRIVACY_MODES.includes(privacy)) {
-    console.error(`init: --privacy must be one of ${PRIVACY_MODES.join(" / ")} (got "${privacy}").`);
-    process.exit(5);
-  }
-  const kind = recognizeTarget(target);
-  // Over an existing 321 project --force would point the registry at the new name's docs while
-  // the old-named ones stay, the data-loss path the non-destructive migration exists to avoid.
-  if (force && kind === "existing-321") {
-    console.error("init: refusing --force on an existing 321 project - it would desync the registry from the preserved data docs, and overwriting an existing project is the data-loss path the migration avoids.");
-    console.error("  Migrate non-destructively: execute INSTALL/setup.md (it archives, relays, and recaptures). To start genuinely fresh, clear the AIDOCS data docs and _index.json by hand first, then init.");
-    process.exit(5);
-  }
-  // A data doc under another name is a bootstrap rename, where new-name docs laid now would be
-  // archived and then shadow the real source at restore.
-  const renaming = dataDocNames(join(target, "AIDOCS")).some((n) => n !== name);
+  const target = resolve(process.cwd(), folder);
+  if (canonicalPath(SOURCE_ROOT) === canonicalPath(target)) refuse("this is 321_STD itself.");
+  const rules = !options["no-rules"];
+  const shared = ENGINE_CLASS.filter((rel) => rules || rel !== RULES);
+  refuseIfTaken(target, shared);
+  const privacy = options.privacy ?? "private";
+  if (!PRIVACY_MODES.includes(privacy)) refuse(`--privacy must be one of ${PRIVACY_MODES.join(" / ")} (got "${privacy}").`);
+  const existing = holdsProject(target);
   const source = readJSON(join(SOURCE_ROOT, "AIDOCS", "_index.json"));
-  const automemory = layEngine(target, force);
+  layEngine(target, name, shared);
 
-  // The runtime path and the upstream are recalled before the scaffold rewrites the registry.
-  const memAbs = resolveMemoryPath(args, target, name);
-  const memRef = toHomeRef(memAbs);
-  const upstream = flag(args, "--upstream") || process.env.STD321_UPSTREAM || recallUpstream(target, name);
-  const { wrote, kept } = writeScaffolds(scaffoldFiles(target, name, source, { privacy, memRef, upstream, renaming }), force);
+  const upstream = options.upstream || process.env.STD321_UPSTREAM;
+  const { wrote, kept } = writeScaffolds(scaffoldFiles(target, name, source, { privacy, upstream, rules }), force);
+  // A .gitignore that was there keeps its own lines, and a public project's gets the gate all the same.
+  const ignore = join(target, ".gitignore");
+  if (privacy === "public") writeFileSync(ignore, applyPrivacy(readFileSync(ignore, "utf8"), "public"), "utf8");
   console.log(`  scaffold: ${wrote} written, ${kept} preserved${force ? " (--force)" : ""}.`);
-  installLog(target, `init: ${kind} target, scaffold ${wrote} written, ${kept} preserved${force ? " (--force)" : ""}.`);
+  console.log(`  shared rules: ${rules ? `in ${RULES}, where Claude loads them by itself` : "left out"}.`);
 
-  layStockDirs(target, name, privacy, automemory);
-  const seeded = seedExternalMemory(automemory, memAbs);
-  console.log(`  auto-memory: ${seeded} rule(s) seeded into ${memRef} (Claude's memory - the runtime source).`);
-  installLog(target, `init: seeded ${seeded} auto-memory rule(s) into ${memRef}.`);
+  layStockDirs(target, name);
   console.log(`init: laid ${source.project_name} skeleton into ${target} as "${name}" (privacy: ${privacy}).`);
-  printNextStep(kind, name, target);
+  printNextStep(existing, target);
 }

@@ -1,16 +1,19 @@
 ---
 name: autopush
-description: Commit and push the project's work to its anchored remote, with .gitignore as the public/private gate. The skill is thin - it loads the auto-push file (autopush.config) and runs it. The generic capture / commit / push baseline and the project's release steps (version, CHANGELOG, build, deploy) live in that file, enriched at -Setup / reconcile.
+description: Commit and push the finished work, follow the project's release steps, and show that it's live.
 ---
 
 # /321 -AutoPush
 
-**Purpose:** Get everything committed and pushed so the project stays current with its remote. The skill is thin - it loads the auto-push file (`autopush.config` in `_index.json`) and runs it. The substance lives there: the generic capture / commit / push baseline and the project's `## Project release steps`, which `-Setup` and reconcile enrich as the release cycle settles.
+**Purpose:** Get the finished work committed, pushed and live, and show that it is.
 
-## Step 1: Load the auto-push file
+1. Run `/321 -Update`.
+2. Run `node AIDOCS/tools/engine.mjs doctor` and the checks in the project's push file, which `route` listed as `autopush.config`. Stop and say so when a check fails or `doctor` exits 20.
+3. Look at what git will commit. Nothing private, and nothing unfinished that the user doesn't know about.
+4. Commit with a message a person can read, and push.
+5. Follow the project's release steps, then check the result where people will see it. If a step was wrong or missing, correct the push file. That goes along with the next push.
 
-Read the auto-push file (`autopush.config` in `_index.json`) and execute its steps in order - capture (`-Update`), review and stage, commit and push, then any project release steps the file carries.
+**Limits**
 
-## Rules
-
-- **The file is the source of truth.** The skill stays thin. The release cycle lives in `AUTO-PUSH.md`, enriched at `-Setup` / reconcile, so an engine update never reverts a project's pipeline. **Apply what the file says, not what you remember it saying** - a wrapper that restates its file drifts from it, and the gate, the capture order and the secret check are all stated there.
+- Typing the command is the user's yes for this push and its release steps, and for nothing after it.
+- `.gitignore` decides what stays private. Fix it there, never around it.

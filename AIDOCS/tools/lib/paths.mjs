@@ -2,7 +2,7 @@
 // project, the skeleton init copies from. The active root is the project the commands act on:
 // SOURCE_ROOT by default, since a steady project runs its own engine, or --root's target.
 
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,27 +16,24 @@ export function setRoot(dir) { activeRoot = resolve(dir); }
 export function repoRoot() { return activeRoot; }
 
 export function indexPath() { return join(activeRoot, "AIDOCS", "_index.json"); }
-export function stagingDir() { return join(activeRoot, "AIDOCS", "tools", "staging"); }
 export function statePath() { return join(activeRoot, "AIDOCS", "tools", "state.json"); }
 // Where fetch-engine lands an engine source for an upgrade or a re-setup (gitignored).
 export function installEngineDir() { return join(activeRoot, "INSTALL", "engine"); }
 
-// The auto-memory seed folder, where init lays the rules and upstream ships them, and the kinds
-// of file it holds: a shared or project rule, and the user profile.
-export const AUTOMEMORY_SEED = "AIDOCS/automemory";
-export const RULE_FILE = /^(feedback_|reference_|project_).+\.md$/;
-export const PROFILE_FILE = /^user_.+\.md$/;
+// The shared rules, which Claude Code loads from here by itself. A project has them by having the
+// folder, so a sync brings it up to date and never adds it.
+export const RULES = ".claude/rules/321_STD";
 
-// The router body, the one engine-class file outside AIDOCS.
+// The router body.
 export const ROUTER = ".claude/skills/321/SKILL.md";
 
-// The engine-class paths: what an upgrade refreshes from upstream (the seed through the
-// auto-memory sync), what the snapshot and the orphan pass cover, and what the drift check
-// watches. A project file with no upstream counterpart survives by absence.
+// The engine-class paths: what an upgrade refreshes from upstream, what the snapshot covers, and
+// what the drift check watches. A project's own runbook survives there. The scripts and the rules
+// folder become a copy of upstream's.
 export const ENGINE_CLASS = [
   "AIDOCS/tools",
   "AIDOCS/SKILL",
-  AUTOMEMORY_SEED,
+  RULES,
   ROUTER,
 ];
 
@@ -66,6 +63,8 @@ export function loadIndex() {
   if (!existsSync(p)) throw new Error(`registry not found at ${p}`);
   return readJSON(p);
 }
+
+export function saveIndex(index) { writeFileSync(indexPath(), `${JSON.stringify(index, null, 2)}\n`, "utf8"); }
 
 // A registered file's absolute path by its key ("updatememory.memory"), throwing when the
 // key is not registered.
@@ -106,33 +105,15 @@ export function isContained(root, candidate) {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-// STD321_MEMORY_HOME redirects the memory home so the suite never touches the real ~/.claude.
-function memoryHome() { return process.env.STD321_MEMORY_HOME || homedir(); }
+// STD321_HOME stands in for the user's home, so the tests never touch the real ~/.claude.
+export function home() { return process.env.STD321_HOME || homedir(); }
 
-// Claude Code's memory folder for a project, keyed off its path: the drive letter lowercased,
-// and the colon, separators, and underscores each a "-". init records the result as
-// auto_memory.path, and later passes read that record rather than re-derive it.
-export function claudeMemoryDir(root) {
-  const key = resolve(root).replace(/^([A-Za-z]):/, (_, d) => `${d.toLowerCase()}:`).replace(/[:\\/_]/g, "-");
-  return join(memoryHome(), ".claude", "projects", key, "memory");
-}
-
-// The runtime path is stored home-relative ("~/.claude/...") so a tracked registry never names
-// a user or a machine layout. A path outside home passes through unchanged.
-export function toHomeRef(abs) {
-  const home = memoryHome();
-  return abs.startsWith(home) ? `~${abs.slice(home.length)}`.replace(/\\/g, "/") : abs.replace(/\\/g, "/");
-}
-export function fromHomeRef(ref) {
-  return ref?.startsWith("~") ? join(memoryHome(), ref.slice(1)) : ref;
-}
-
-// The local-time YYYYMMDD-HHMM stamp a dated file name carries, local because people read the
-// names. One pass shares one stamp, so the files it writes pair up by name.
-export function fileStamp() {
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+// Claude Code's own folder for a project, with its transcripts and its memory folder. It's named
+// after the project's path: every character but a letter or a digit is a "-", and the drive letter
+// is lowercase here.
+export function claudeProjectDir(root) {
+  const key = resolve(root).replace(/^[A-Z](?=:)/, (d) => d.toLowerCase()).replace(/[^A-Za-z0-9]/g, "-");
+  return join(home(), ".claude", "projects", key);
 }
 
 // customizations[] as root-relative paths. The entries are hand-written, so "./x", "x", and a
@@ -140,18 +121,4 @@ export function fileStamp() {
 export function customizedPaths(index) {
   const entries = Array.isArray(index.customizations) ? index.customizations : [];
   return new Set(entries.filter((p) => typeof p === "string").map((p) => p.replace(/\\/g, "/").replace(/^\.\//, "")));
-}
-
-// The seed folder, root-relative.
-export function autoMemorySeed(index) {
-  return (index.auto_memory?.seed || AUTOMEMORY_SEED).replace(/^\.\//, "");
-}
-
-// The runtime folder the model loads, absolute, or null when the registry names none to trust.
-// A bare relative value would resolve against the process cwd and send a --root run's rules
-// wherever the engine was launched, so only an absolute or home-relative path counts.
-export function autoMemoryRuntime(index) {
-  const ref = index.auto_memory?.path;
-  const external = typeof ref === "string" && ref.length > 0 && (ref.startsWith("~") || isAbsolute(ref));
-  return external ? fromHomeRef(ref) : null;
 }

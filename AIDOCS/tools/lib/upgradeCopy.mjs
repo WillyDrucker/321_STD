@@ -1,108 +1,89 @@
 // upgradeCopy.mjs - the engine-class copy step of an upgrade, and the snapshot taken before
-// anything mutates. The copy walks the SOURCE tree, so a project file with no upstream
-// counterpart is never touched, a customizations[] path is skipped and reported, and a
-// byte-identical file counts apart from a change, so a same-version sweep never churns.
+// anything mutates. The scripts and the shared rules become a copy of upstream's, so what upstream
+// dropped goes. Everywhere else a project file with no upstream counterpart is never touched, and a
+// customizations[] path is skipped and reported.
 
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { AUTOMEMORY_SEED, ENGINE_CLASS, ROUTER } from "./paths.mjs";
+import { ENGINE_CLASS, isContained, ROUTER, RULES } from "./paths.mjs";
 import { pruneQuickRef } from "./routerQuickRef.mjs";
 import { flagFromFilename } from "./syncSkills.mjs";
 
-const SETUP_BODY = "AIDOCS/SKILL/SKILL_SETUP.md";
-
-// The flags of the skill bodies the copy leaves behind: upstream's and the project's own,
-// less the setup body a graduated project never keeps.
-function liveFlagsAfterCopy(source, root, graduated) {
+// The flags of the skill bodies the copy leaves behind, upstream's and the project's own.
+function liveFlagsAfterCopy(source, root) {
   const bodies = (dir) => (existsSync(dir) ? readdirSync(dir).filter((n) => /^SKILL_.+\.md$/.test(n)) : []);
   const names = new Set([...bodies(join(source, "AIDOCS", "SKILL")), ...bodies(join(root, "AIDOCS", "SKILL"))]);
-  if (graduated) names.delete("SKILL_SETUP.md");
   return new Set([...names].map((n) => flagFromFilename(n).flag));
 }
 
-// The engine-class paths copied to TEMP/engine-backup-pre-upgrade/ before anything changes them,
-// the only way back on a public project, where AIDOCS/ is gitignored. One slot, so the newest
-// rollback target is the only one, and a failed snapshot warns rather than stopping the upgrade.
+// The engine-class paths copied to TEMP/engine-backup-pre-upgrade/ before anything changes them. The
+// copy before it moves to -older, so a run that finishes a failed one, or a second sync right after
+// the first, still leaves the files as they were. A failed snapshot throws, so nothing is replaced
+// without one.
 export function snapshotPriorEngine(root) {
   const dst = join(root, "TEMP", "engine-backup-pre-upgrade");
-  try {
-    if (existsSync(dst)) rmSync(dst, { recursive: true, force: true });
-    mkdirSync(dst, { recursive: true });
-    for (const rel of ENGINE_CLASS) {
-      const src = join(root, rel);
-      if (!existsSync(src)) continue;
-      const dstPath = join(dst, rel);
-      mkdirSync(dirname(dstPath), { recursive: true });
-      cpSync(src, dstPath, { recursive: true });
-    }
-  } catch (e) {
-    console.warn(`upgrade: pre-upgrade engine snapshot failed (${e.message}). Continuing - re-fetch from upstream is the recovery if the upgrade misbehaves.`);
+  if (existsSync(dst)) {
+    rmSync(`${dst}-older`, { recursive: true, force: true });
+    renameSync(dst, `${dst}-older`);
   }
-}
-
-// Replaces each engine-class file that differs from the source, outside customizations[].
-// A graduated project never takes SKILL_SETUP.md, and a router that differs only by the lines
-// the prune drops again counts as identical, so the counts are net. dryRun writes nothing.
-export function copyEngineClass(source, root, skip, graduated, dryRun) {
-  const counters = { changed: 0, identical: 0, skipped: 0, skipList: [], graduated, live: liveFlagsAfterCopy(source, root, graduated) };
-
+  mkdirSync(dst, { recursive: true });
+  // What an upgrade keeps in TEMP may hold private notes, so git passes over the folder even in a
+  // project whose own .gitignore doesn't name it.
+  writeFileSync(join(root, "TEMP", ".gitignore"), "*\n", "utf8");
   for (const rel of ENGINE_CLASS) {
-    // Rules move through the auto-memory sync, where the newer body wins. A copy here
-    // would overwrite a project's newer rule before that comparison runs.
-    if (rel === AUTOMEMORY_SEED) continue;
-    const src = join(source, rel);
-    const dst = join(root, rel);
+    const src = join(root, rel);
     if (!existsSync(src)) continue;
-    if (statSync(src).isDirectory()) {
-      copyDirRecursive(src, dst, rel, skip, counters, dryRun);
-    } else {
-      copyFile(src, dst, rel, skip, counters, dryRun);
-    }
-  }
-
-  if (graduated && !dryRun) {
-    const setupBody = join(root, "AIDOCS", "SKILL", "SKILL_SETUP.md");
-    if (existsSync(setupBody)) rmSync(setupBody, { force: true });
-  }
-
-  return counters;
-}
-
-function copyDirRecursive(srcDir, dstDir, relRoot, skip, counters, dryRun) {
-  if (!dryRun && !existsSync(dstDir)) mkdirSync(dstDir, { recursive: true });
-  for (const entry of readdirSync(srcDir)) {
-    const srcEntry = join(srcDir, entry);
-    const dstEntry = join(dstDir, entry);
-    const relEntry = `${relRoot}/${entry}`;
-    if (statSync(srcEntry).isDirectory()) {
-      copyDirRecursive(srcEntry, dstEntry, relEntry, skip, counters, dryRun);
-    } else {
-      copyFile(srcEntry, dstEntry, relEntry, skip, counters, dryRun);
-    }
+    const dstPath = join(dst, rel);
+    mkdirSync(dirname(dstPath), { recursive: true });
+    cpSync(src, dstPath, { recursive: true });
   }
 }
 
-function copyFile(srcFile, dstFile, relPath, skip, counters, dryRun) {
-  // customizations[] is the user's opt-out, reported so the skip is never silent.
-  if (skip.has(relPath)) {
-    counters.skipList.push(`${relPath} (customizations[])`);
-    counters.skipped++;
-    return;
-  }
-  if (counters.graduated && relPath === SETUP_BODY) return;
-  // A byte-identical file is left alone and counted apart, so a same-version sweep reads
-  // "0 changed" and an unlisted hand edit the copy replaces shows as a change.
-  if (sameContent(srcFile, dstFile) || (relPath === ROUTER && samePruned(srcFile, dstFile, counters.live))) {
-    counters.identical++;
-    return;
-  }
-  if (!dryRun) {
-    const dir = dirname(dstFile);
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-    cpSync(srcFile, dstFile);
-  }
-  counters.changed++;
+// This PC's record of the project's updates, so upstream's own never takes its place.
+const STATE = "AIDOCS/tools/state.json";
+// The folders that are upstream's alone, each with the kind of file that goes once upstream drops it.
+const UPSTREAM_ONLY = { "AIDOCS/tools": /\.mjs$|^\.gitkeep$/, [RULES]: /\.md$/ };
+
+// Replaces each engine-class file that differs from the source, outside customizations[], and
+// says what it did. dryRun writes nothing, so a run that would leave the project through a link
+// throws before the first write.
+export function copyEngineClass(source, root, skip, dryRun) {
+  const report = { changed: 0, identical: 0, skipped: [], removed: [], left: [] };
+  const live = liveFlagsAfterCopy(source, root);
+
+  const copy = (rel) => {
+    const [from, to] = [join(source, rel), join(root, rel)];
+    if (!isContained(root, to)) throw new Error(`${rel} leads out of the project through a link`);
+    if (statSync(from).isDirectory()) { for (const name of readdirSync(from)) copy(`${rel}/${name}`); return; }
+    if (rel === STATE) return;
+    if (skip.has(rel)) { report.skipped.push(rel); return; }
+    // A router that differs only by the lines the prune drops again counts as identical, so a
+    // same-version sweep reads 0 changed.
+    if (sameContent(from, to) || (rel === ROUTER && samePruned(from, to, live))) { report.identical++; return; }
+    if (!dryRun) { mkdirSync(dirname(to), { recursive: true }); cpSync(from, to); }
+    report.changed++;
+  };
+
+  // Anything else upstream doesn't have, a link and a customized file included, stays and is named.
+  const dropRetired = (rel, kind) => {
+    for (const entry of readdirSync(join(root, rel), { withFileTypes: true })) {
+      const path = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) dropRetired(path, kind);
+      else if (path === STATE || existsSync(join(source, path))) continue;
+      else if (entry.isFile() && kind.test(entry.name) && !skip.has(path)) {
+        report.removed.push(path);
+        if (!dryRun) rmSync(join(root, path));
+      } else report.left.push(path);
+    }
+    if (!dryRun && readdirSync(join(root, rel)).length === 0) rmdirSync(join(root, rel));
+  };
+
+  // A project without the rules folder goes without the shared rules, so it isn't laid here.
+  const picked = (rel) => existsSync(join(source, rel)) && (rel !== RULES || existsSync(join(root, rel)));
+  for (const rel of ENGINE_CLASS) if (picked(rel)) copy(rel);
+  for (const [rel, kind] of Object.entries(UPSTREAM_ONLY)) if (picked(rel) && existsSync(join(root, rel))) dropRetired(rel, kind);
+  return report;
 }
 
 // Upstream's router once pruned to the flags left live reads the same as the project's.

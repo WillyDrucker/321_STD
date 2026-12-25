@@ -4,7 +4,7 @@
 
 ## Current State
 
-(no state recorded yet - overwritten by `/321 -UpdateSession`)
+(no state recorded yet - `/321 -Update` writes it)
 
 ---
 

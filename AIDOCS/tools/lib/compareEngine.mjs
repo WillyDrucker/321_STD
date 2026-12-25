@@ -6,7 +6,7 @@ import { engineDriftNote } from "./engineDrift.mjs";
 import { fetchedEngine } from "./fetchEngine.mjs";
 
 export function cmdCompare(index) {
-  // The commit reminder reads only the tree and git, so it prints before a missing fetch exits.
+  // This note reads only the tree and git, so it prints before a missing fetch exits.
   const driftNote = engineDriftNote(index);
   if (driftNote) console.log(driftNote);
 

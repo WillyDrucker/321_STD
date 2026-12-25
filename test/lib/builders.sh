@@ -9,26 +9,25 @@ mk_proj() {
   echo "$dir/AIDOCS/tools/engine.mjs"
 }
 
-# mk_src <dir> [--version <v>] [--empty-manifest|--real-manifest] [--no-automemory] [--no-router]
-# An upgrade source copied from the real repo: engine, skill bodies, seed, registry, and router.
-# It carries no MANIFEST.json unless asked, so a lane can lay its own.
+# mk_src <dir> [--version <v>] [--empty-manifest|--real-manifest] [--no-router]
+# An upgrade source copied from the real repo: engine, skill bodies, shared rules, registry, and
+# router. It carries no MANIFEST.json unless asked, so a lane can lay its own.
 mk_src() {
   local dir="$1"; shift
-  local version="" manifest="" automemory=1 router=1
+  local version="" manifest="" router=1
   while [ $# -gt 0 ]; do
     case "$1" in
       --version) version="$2"; shift 2 ;;
       --empty-manifest) manifest="empty"; shift ;;
       --real-manifest) manifest="real"; shift ;;
-      --no-automemory) automemory=0; shift ;;
       --no-router) router=0; shift ;;
       *) echo "mk_src: unknown flag $1" >&2; return 1 ;;
     esac
   done
-  mkdir -p "$dir/AIDOCS" "$dir/.claude/skills/321"
+  mkdir -p "$dir/AIDOCS" "$dir/.claude/skills/321" "$dir/.claude/rules"
   cp -r "$REAL/AIDOCS/tools" "$dir/AIDOCS/tools"
   cp -r "$REAL/AIDOCS/SKILL" "$dir/AIDOCS/SKILL"
-  [ "$automemory" = "1" ] && cp -r "$REAL/AIDOCS/automemory" "$dir/AIDOCS/automemory"
+  cp -r "$REAL/.claude/rules/321_STD" "$dir/.claude/rules/321_STD"
   cp "$REAL/AIDOCS/_index.json" "$dir/AIDOCS/_index.json"
   [ "$router" = "1" ] && cp "$REAL/.claude/skills/321/SKILL.md" "$dir/.claude/skills/321/SKILL.md"
   [ -n "$version" ] && set_version "$dir" "$version"
@@ -58,12 +57,6 @@ reg_set() {
 
 # set_version <project-root> <version> - the registry's engine.version.
 set_version() { reg_set "$1" engine.version "\"$2\""; }
-
-# set_runtime <project-root> <dir> - the auto-memory runtime pointed at a scratch folder, with the
-# seed at its default home. The folder rides as its own argument, so the shell converts the path.
-set_runtime() {
-  node -e 'const fs=require("fs"),f=process.argv[1];const j=JSON.parse(fs.readFileSync(f,"utf8"));j.auto_memory={seed:"./AIDOCS/automemory",path:process.argv[2]};fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n")' "$1/AIDOCS/_index.json" "$2"
-}
 
 # git_baseline <dir> - everything committed in a fresh repository of its own, isolated from the
 # checkout around it, with the identity and signing set inline so the commit lands anywhere.

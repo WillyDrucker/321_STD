@@ -1,15 +1,5 @@
-# 01-install.sh - a fresh install: the engine's command surface, init's guards, names, and
-# scaffold, the .gitignore tier each privacy mode writes and its runtime flips, doctor's drift
+# 01-install.sh - a fresh install: init's guards, names, and scaffold, the .gitignore tier each privacy mode writes and its runtime flips, doctor's drift
 # check between the two, and fetch-engine recreating INSTALL/ after a graduation.
-
-echo "=== T162: an unknown command exits 2 and lists the commands, and help names every one ==="
-UCOUT="$(node "$RENG" no-such-command 2>&1)"; UCCC=$?
-[ "$UCCC" = "2" ] && pass "an unknown command exits 2" || fail "an unknown command exit was $UCCC (expected 2)"
-UCLIST="$(echo "$UCOUT" | sed -n 's/^Unknown command: no-such-command\. Commands: //p')"
-echo "$UCLIST" | grep -q "sync-skills" && pass "the refusal lists the commands" || fail "the refusal lists no commands (output: $UCOUT)"
-HELPOUT="$(node "$RENG" help 2>&1)"; HMISS=""
-for c in $UCLIST; do echo "$HELPOUT" | grep -qE "^  $c( |$)" || HMISS="$HMISS $c"; done
-[ -n "$UCLIST" ] && [ -z "$HMISS" ] && pass "help names every command the engine dispatches" || fail "help omits:$HMISS"
 
 echo "=== T14: init --privacy generates a tier-aware .gitignore (public gates, private tracks) ==="
 PUB="$BASE/pub"; PRIV="$BASE/priv"
@@ -17,10 +7,9 @@ mk_proj "$PUB" PubProj --privacy public >/dev/null
 mk_proj "$PRIV" PrivProj --privacy private >/dev/null
 grep -q '"privacy": "public"' "$PUB/AIDOCS/_index.json" && pass "public install records privacy public" || fail "public privacy not recorded"
 grep -q 'Privacy gate (public) - BEGIN' "$PUB/.gitignore" && pass "public .gitignore carries the gate" || fail "public .gitignore missing the gate"
-grep -q 'AIDOCS/automemory/\*' "$PUB/.gitignore" && pass "public gates auto-memory" || fail "public does not gate auto-memory"
+grep -q '^\.claude/rules/\*' "$PUB/.gitignore" && pass "public gates the rules" || fail "public does not gate the rules"
 grep -q 'AIDOCS/\*_ARCHIVE\.md' "$PUB/.gitignore" && pass "public gates pruned <doc>_ARCHIVE.md" || fail "public does not gate the pruned archive files"
 grep -qE '^AIDOCS/ENV/\*$' "$PUB/.gitignore" && pass "public gates ENV docs" || fail "public does not gate ENV docs"
-[ -f "$PUB/AIDOCS/automemory/.gitkeep" ] && pass "public lays automemory/.gitkeep skeleton" || fail "no automemory/.gitkeep on public"
 grep -q '"privacy": "private"' "$PRIV/AIDOCS/_index.json" && pass "private install records privacy private" || fail "private privacy not recorded"
 grep -q 'Privacy gate (public) - BEGIN' "$PRIV/.gitignore" && fail "private .gitignore wrongly carries the gate" || pass "private .gitignore has no gate"
 grep -qE '^TEMP/$' "$PRIV/.gitignore" && pass "private still ignores TEMP (Tier C)" || fail "private dropped the Tier C TEMP ignore"
@@ -66,16 +55,19 @@ echo "=== T17: a 'full' project (the template repo) is exempt from the drift che
 FULLP="$BASE/fullp"
 mk_proj "$FULLP" FullProj --privacy private >/dev/null
 reg_set "$FULLP" privacy '"full"'
-node "$FULLP/AIDOCS/tools/engine.mjs" doctor 2>&1 | grep -A1 "Privacy gate" | grep -q "ok" && pass "full project: Privacy gate ok (exempt)" || fail "full project flagged by the privacy check"
+node "$FULLP/AIDOCS/tools/engine.mjs" doctor 2>&1 | grep -q "Privacy gate" && fail "full project flagged by the privacy check" || pass "full project: exempt from the privacy check"
 node "$FULLP/AIDOCS/tools/engine.mjs" privacy --set public >/dev/null 2>&1 && fail "privacy --set wrongly flipped a full project" || pass "privacy --set refused on a full project"
 grep -q '"privacy": "full"' "$FULLP/AIDOCS/_index.json" && pass "full registry unchanged after the refusal" || fail "full registry was modified"
 
-echo "=== T18: init --force is refused on an existing 321 project (data-loss guard), allowed on fresh ==="
+echo "=== T18: init is refused where 321 is set up already, forced or not, and --force works on a fresh folder ==="
 FRC="$BASE/forced"
 mk_proj "$FRC" ForcedProj >/dev/null            # fresh -> becomes a 321 project
+printf '\nOur own line.\n' >> "$FRC/AIDOCS/SKILL/SKILL_UPDATE.md"
 FOUT="$(node "$RENG" init "$FRC" --name ForcedProj --force 2>&1)"; FCODE=$?
-[ "$FCODE" != "0" ] && pass "init --force refused on existing-321 (exit $FCODE)" || fail "init --force wrongly accepted on existing-321"
-echo "$FOUT" | grep -qi "data-loss path" && pass "refusal explains the data-loss reason" || fail "refusal message unclear"
+FOUT2="$(node "$RENG" init "$FRC" --name ForcedProj 2>&1)"; FCODE2=$?
+[ "$FCODE$FCODE2" = "55" ] && pass "init is refused, with --force and without" || fail "init wrongly ran over an installed project (exits $FCODE, $FCODE2)"
+echo "$FOUT2" | grep -q -- "/321 -UpdateSync" && pass "the refusal names the way to a newer version" || fail "refusal message unclear (output: $FOUT2)"
+grep -q "Our own line" "$FRC/AIDOCS/SKILL/SKILL_UPDATE.md" && pass "an edited runbook is untouched" || fail "a refused init replaced an edited runbook"
 FRF="$BASE/forcefresh"; mkdir -p "$FRF"
 node "$RENG" init "$FRF" --name FreshForce --force >/dev/null 2>&1 && pass "init --force still accepted on a fresh target" || fail "init --force wrongly refused on a fresh target"
 
@@ -87,18 +79,13 @@ node "$RENG" init "$BASE/n9to5" --name "9to5" >/dev/null 2>&1 && pass "init acce
 NSOUT="$(node "$RENG" init "$BASE/nbad1" --name "_foo" 2>&1)"; NSCC=$?
 [ "$NSCC" = "5" ] && echo "$NSOUT" | grep -q "start with a letter or digit" && pass "init rejects name starting with underscore" || fail "init wrongly accepted _foo or wrong error (exit $NSCC)"
 NSOUT2="$(node "$RENG" init "$BASE/nbad2" --name "-foo" 2>&1)"; NSCC2=$?
-[ "$NSCC2" = "5" ] && pass "init rejects name starting with hyphen" || fail "init wrongly accepted -foo (exit $NSCC2)"
+[ "$NSCC2" = "2" ] && pass "a name starting with a hyphen reads as an option and is refused" || fail "init wrongly accepted -foo (exit $NSCC2)"
 
-echo "=== T68: PATTERN-STAGING.md ships in a fresh init (engine-class refresh on -UpdateSync) ==="
-# The staging contract lives once in AIDOCS/tools/, so the routine -Update path never
-# re-reads it.
-PS="$BASE/patternstaging"
-mk_proj "$PS" PsProj >/dev/null
-[ -f "$PS/AIDOCS/tools/PATTERN-STAGING.md" ] && pass "PATTERN-STAGING.md present after init (engine-class file copies in)" || fail "PATTERN-STAGING.md missing after init"
-grep -q '^# Staging contract' "$PS/AIDOCS/tools/PATTERN-STAGING.md" && pass "PATTERN-STAGING.md has the canonical H1" || fail "PATTERN-STAGING.md wrong H1"
-# Each update skill body points at it rather than restating it.
-grep -q 'PATTERN-STAGING.md' "$PS/AIDOCS/SKILL/SKILL_UPDATE-SESSION.md" && pass "SKILL_UPDATE-SESSION.md references PATTERN-STAGING.md" || fail "SKILL_UPDATE-SESSION.md missing reference"
-grep -q 'PATTERN-STAGING.md' "$PS/AIDOCS/SKILL/SKILL_UPDATE-MEMORY.md" && pass "SKILL_UPDATE-MEMORY.md references PATTERN-STAGING.md" || fail "SKILL_UPDATE-MEMORY.md missing reference"
+echo "=== T68: no document ships beside the engine, and one setup guide does ==="
+RB="$BASE/runbooks"
+mk_proj "$RB" RbProj >/dev/null
+[ -z "$(ls "$RB/AIDOCS/tools/"*.md 2>/dev/null)" ] && pass "AIDOCS/tools holds the engine and no documents" || fail "a document shipped in AIDOCS/tools"
+[ "$(ls "$RB/INSTALL" | grep "\.md$")" = "setup.md" ] && pass "INSTALL holds the one setup runbook" || fail "INSTALL holds: $(ls "$RB/INSTALL")"
 
 echo "=== T21: fetch-engine recreates INSTALL/ after a graduation-style removal ==="
 FE21="$BASE/fetchgrad"

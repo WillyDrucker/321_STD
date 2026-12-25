@@ -1,22 +1,19 @@
-// privacy.mjs - flips a project between public and private tracking, backing the `privacy`
-// command, the runtime twin of init's --privacy. It rewrites the .gitignore gate block (custom
-// ignores kept), records the mode, and on a flip to public untracks the gated content. With no
-// --set it only reports.
+// privacy.mjs - flips a project between public and private tracking, backing the `privacy` command,
+// the runtime twin of init's --privacy. It rewrites the .gitignore gate block (custom ignores kept),
+// records the mode, and on a flip to public untracks the gated content. With no --set it only
+// reports. An upgrade brings a public project's gate up to date through here.
 
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { flag } from "./args.mjs";
-import { gitExit } from "./git.mjs";
+import { gitExit, gitOutput } from "./git.mjs";
 import { applyPrivacy, buildGitignore, hasPrivacyBlock, TIER_B_PATHS } from "./gitignore.mjs";
-import { installLog } from "./installLog.mjs";
-import { indexPath, repoRoot } from "./paths.mjs";
+import { RULES, repoRoot, saveIndex } from "./paths.mjs";
 
-export function cmdPrivacy(index, args) {
+export function cmdPrivacy(index, { set }) {
   const root = repoRoot();
   const giPath = join(root, ".gitignore");
-  const set = flag(args, "--set");
 
   if (!set) {
     const mode = index.privacy || "(unset - defaults private)";
@@ -29,42 +26,47 @@ export function cmdPrivacy(index, args) {
     console.error('privacy --set <public | private>. ("full" is the 321 template repo - set it by hand.)');
     process.exit(5);
   }
-  // "full" ships its memory + auto-memory as the product template, so its .gitignore is
-  // hand-maintained. Refuse to regenerate it - flipping it would untrack the template.
+  // "full" ships its notes and rules as the product template, so its .gitignore is hand-maintained.
+  // Refuse to regenerate it - flipping it would untrack the template.
   if (index.privacy === "full") {
     console.error('privacy: this project is "full" (the template repo). Its .gitignore is hand-maintained - refusing to regenerate.');
     process.exit(5);
   }
 
-  const before = existsSync(giPath) ? readFileSync(giPath, "utf8") : "";
-  const after = before.trim() ? applyPrivacy(before, set) : buildGitignore(set);
-  writeFileSync(giPath, after, "utf8");
-
-  if (set === "public") {
-    // Keep the auto-memory dir in the published skeleton, then untrack the gated content.
-    const am = join(root, "AIDOCS", "automemory");
-    if (existsSync(am)) { mkdirSync(am, { recursive: true }); writeFileSync(join(am, ".gitkeep"), "", "utf8"); }
-    untrack(root, TIER_B_PATHS);
+  const before = existsSync(giPath) ? readFileSync(giPath, "utf8") : null;
+  writeFileSync(giPath, before?.trim() ? applyPrivacy(before, set) : buildGitignore(set), "utf8");
+  const ownRules = gitOutput(root, ["ls-files", "--", ".claude/rules"]).split("\n").filter((p) => p && !p.startsWith(`${RULES}/`));
+  const refusal = set === "public" ? untrack(root) : null;
+  if (refusal !== null) {
+    if (before === null) rmSync(giPath);
+    else writeFileSync(giPath, before, "utf8");
+    console.error(`privacy: git won't stop tracking the notes, so nothing changed. Settle what it names, then run this again.\n${refusal}`);
+    process.exit(20);
   }
 
   index.privacy = set;
-  writeFileSync(indexPath(), `${JSON.stringify(index, null, 2)}\n`, "utf8");
+  saveIndex(index);
 
-  console.log(`privacy: set ${set}. .gitignore ${set === "public" ? "now gates" : "no longer gates"} memory / auto-memory / WDDOCS docs.`);
+  console.log(`privacy: set ${set}. .gitignore ${set === "public" ? "now gates" : "no longer gates"} the notes, the rules and the WDDOCS docs.`);
   if (set === "private") console.log("  these are now trackable - `git add` the ones you want committed.");
-  installLog(root, `privacy: set ${set}.`);
+  if (set === "public" && ownRules.length > 0) console.log(`  git no longer tracks the project's own rules (${ownRules.join(", ")}). \`git add -f\` puts back one that's meant for everyone.`);
 }
 
-// The tier B paths untracked with the working tree kept, idempotent through --ignore-unmatch.
-// Off a repository this only reports, since the .gitignore already holds everything later.
-function untrack(root, patterns) {
-  if (gitExit(root, ["rev-parse", "--is-inside-work-tree"]) !== 0) {
-    console.log("  (not a git repo - .gitignore updated, nothing to untrack)");
-    return;
-  }
-  for (const p of patterns) {
-    try { execFileSync("git", ["-C", root, "rm", "-r", "--cached", "--ignore-unmatch", "--quiet", p], { stdio: "ignore" }); }
-    catch { /* pattern matched nothing or git refused - skip */ }
-  }
-  console.log("  untracked the public-gated paths from the git index (working tree kept).");
+// A public project's gate as this version writes it, so what's new to keep private is covered before
+// the next commit. A project without a gate is doctor's to name. Says whether it changed.
+export function refreshGate(index, root, dryRun) {
+  const path = join(root, ".gitignore");
+  const text = index.privacy === "public" && existsSync(path) ? readFileSync(path, "utf8") : "";
+  if (!hasPrivacyBlock(text)) return false;
+  const next = applyPrivacy(text, "public");
+  if (next !== text && !dryRun) writeFileSync(path, next, "utf8");
+  return next !== text;
+}
+
+// The project's own knowledge out of git's index, with the files kept. Git takes all of it out or
+// none, and refuses when a staged edit exists nowhere else. Null when it's out, or git's own words.
+function untrack(root) {
+  if (!existsSync(join(root, ".git")) && gitExit(root, ["rev-parse", "--is-inside-work-tree"]) !== 0) return null;
+  const r = spawnSync("git", ["-C", root, "rm", "-r", "--cached", "--ignore-unmatch", "--quiet", "--", ...TIER_B_PATHS], { encoding: "utf8" });
+  return r.status === 0 ? null : (r.stderr || r.error?.message || "git doesn't run here").trim();
 }

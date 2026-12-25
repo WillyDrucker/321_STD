@@ -3,12 +3,12 @@
 // upstream-absent. --auto-drop-clean drops the two classes that put no file at risk, and the
 // rest wait for judgment, since dropping one lets upgrade restore, delete, or overwrite a file.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { plural } from "./args.mjs";
 import { requireFetchedEngine } from "./fetchEngine.mjs";
-import { indexPath, repoRoot } from "./paths.mjs";
+import { repoRoot, RULES, saveIndex } from "./paths.mjs";
+import { plural } from "./text.mjs";
 
 // A project data file carries the project's name where upstream ships PROJECTNAME, read the
 // way the upgrade ops read it, so a customized DEV-AUDIT finds its upstream template.
@@ -36,7 +36,7 @@ function classify(index, source) {
   return { identical, diverged, bothAbsent, localAbsent, upstreamAbsent, source, total: customizations.length };
 }
 
-export function cmdMergeStatus(index, args = []) {
+export function cmdMergeStatus(index, options) {
   const source = requireFetchedEngine("merge-status");
   if ((index.customizations || []).length === 0) {
     console.log("merge-status: customizations[] is empty - nothing to merge.");
@@ -45,7 +45,6 @@ export function cmdMergeStatus(index, args = []) {
 
   const result = classify(index, source);
   const { identical, diverged, bothAbsent, localAbsent, upstreamAbsent, total } = result;
-  const autoDrop = args.includes("--auto-drop-clean");
 
   console.log(`merge-status: ${total} customizations[] ${plural(total, "entry", "entries")} against ${result.source}`);
   if (identical.length > 0) {
@@ -65,11 +64,11 @@ export function cmdMergeStatus(index, args = []) {
     for (const r of localAbsent) console.log(`    - ${r}`);
   }
   if (upstreamAbsent.length > 0) {
-    console.log(`  upstream-absent (${upstreamAbsent.length}) - project has the file, upstream does not. Check MANIFEST.json for a file_delete op covering each path. If covered: dropping the customization would let the next upgrade delete the local file - judge whether the local content is still worth keeping. If not covered: the file is a project-custom skill or doc mistakenly listed - drop the entry (project-custom files survive by absence):`);
+    console.log(`  upstream-absent (${upstreamAbsent.length}) - project has the file, upstream does not. Once it's off the list, the next upgrade deletes any of these in ${RULES}, and any that MANIFEST.json names in a delete or retire op, so keep that entry until your change has found another home. Anything else is the project's own, which no upgrade touches, so drop the entry:`);
     for (const r of upstreamAbsent) console.log(`    - ${r}`);
   }
 
-  if (!autoDrop) return;
+  if (!options["auto-drop-clean"]) return;
 
   const drops = new Set([...identical, ...bothAbsent]);
   if (drops.size === 0) {
@@ -77,8 +76,7 @@ export function cmdMergeStatus(index, args = []) {
     return;
   }
   const kept = (index.customizations || []).filter((rel) => !drops.has(rel));
-  const updated = { ...index, customizations: kept };
-  writeFileSync(indexPath(), `${JSON.stringify(updated, null, 2)}\n`, "utf8");
+  saveIndex({ ...index, customizations: kept });
   console.log(`merge-status --auto-drop-clean: dropped ${drops.size} ${plural(drops.size, "entry", "entries")} from customizations[]:`);
   for (const r of identical) console.log(`    - ${r} (identical to upstream)`);
   for (const r of bothAbsent) console.log(`    - ${r} (both-absent)`);

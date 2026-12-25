@@ -3,10 +3,11 @@
 // deferred is a customization skip that stays pending, and neither is a no-op. A dry run decides
 // without writing. Registry ops live in upgradeOpsRegistry.mjs, tree ops in upgradeOpsFiles.mjs.
 
+import { applyAutoMemoryRetire } from "./retireAutoMemory.mjs";
 import {
-  applyAutoMemoryAdd,
   applyFileAddTemplate,
   applyFileDelete,
+  applyFolderAdd,
   applySectionTextDiff,
   applySkillDelete,
   applySkillRename,
@@ -27,6 +28,7 @@ export const HANDLERS = {
   dictionary_extend: applyDictionaryExtend,
   file_add_template: applyFileAddTemplate,
   file_delete: applyFileDelete,
-  automemory_add: applyAutoMemoryAdd,
+  folder_add: applyFolderAdd,
   section_text_diff: applySectionTextDiff,
+  automemory_retire: applyAutoMemoryRetire,
 };

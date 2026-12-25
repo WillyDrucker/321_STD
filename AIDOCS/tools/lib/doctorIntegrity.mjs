@@ -1,17 +1,18 @@
 // doctorIntegrity.mjs - doctor's structural arm: the registry resolves, the memory and session
 // docs hold their shape, every [+] bullet has its EXTENDED sub-section, the skill bodies carry
-// their frontmatter, the auto-memory pointers and the dispatch match their sources, the upgrade
-// bookkeeping is well-formed, and .gitignore matches the privacy mode.
+// their frontmatter, AGENTS.md and the shared rules agree, the dispatch matches its bodies, the
+// upgrade bookkeeping is well-formed, and .gitignore matches the privacy mode.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { hasPrivacyBlock } from "./gitignore.mjs";
-import { findOrphanBullets } from "./mutatorsExtended.mjs";
-import { autoMemoryRuntime, autoMemorySeed, fromRoot, isFile, PROFILE_FILE, RULE_FILE, readRegisteredFile } from "./paths.mjs";
+import { bulletExtendedAnchor, findLifoSubsectionBounds, findSectionBounds } from "./markdown.mjs";
+import { fromRoot, isFile, RULES, readRegisteredFile } from "./paths.mjs";
+import { OLD_RULES } from "./retireAutoMemory.mjs";
 import { reviewQueue } from "./review.mjs";
-import { autoMemoryDrift } from "./syncAutoMemory.mjs";
 import { frontmatterField, registeredSkills } from "./syncSkills.mjs";
+import { plural } from "./text.mjs";
 
 const BIG6 = ["Overview", "Stack", "Architecture", "Environment", "Pipeline", "Conventions"];
 
@@ -24,8 +25,6 @@ export function runIntegrityChecks(index) {
       "Session shape":        checkSessionShape(index),
       "Skill bodies":         checkSkillBodies(index),
       "Orphan pairs":         checkOrphans(index),
-      "Auto-memory pointers": checkAutoMemory(index),
-      "Auto-memory index":    checkAutoMemoryIndex(index),
       "Privacy gate":         checkPrivacyLeak(index),
       "Upgrade schema":       checkUpgradeSchema(index),
     },
@@ -33,24 +32,27 @@ export function runIntegrityChecks(index) {
       "Privacy drift":        checkPrivacyDrift(index),
       "Skill dispatch":       checkDispatch(index),
       "Customizations":       checkCustomizedFiles(index),
-      "Auto-memory sync":     autoMemoryDrift(index),
+      "Rules":                checkRules(index),
       "Review queue":         reviewQueue(index),
     },
   };
 }
 
+// What an update has to leave whole: both files' shape and every [+] pair. mark refuses on these.
+export const checkNotes = (index) => [...checkMemoryShape(index), ...checkSessionShape(index), ...checkOrphans(index)];
+
+// Bold or plain, since a document's author picks how it looks.
 function needPurpose(content, label, issues) {
-  if (!/^\*\*Purpose:\*\*/m.test(content)) issues.push(`${label}: missing **Purpose:** callout`);
+  if (!/^(\*\*)?Purpose:/m.test(content)) issues.push(`${label}: missing its Purpose line`);
 }
 
-// Code lives in the source, never in EXTENDED. The staging gate blocks a fence, and this
-// catches one a direct-edit reconcile let through.
-function needNoFence(content, label, issues) {
-  if (/^\s*```/m.test(content)) issues.push(`${label}: contains a fenced code block (code lives in source - summarize the takeaway to prose)`);
+// Looked up the way every command finds a section, so a heading with extra words is named here.
+function needSection(content, label, heading, issues) {
+  if (!findSectionBounds(content.split(/\r?\n/), heading)) issues.push(`${label}: missing ## ${heading}`);
 }
 
-// Every registered path and file resolves, the seed exists, every bucket and size key names a
-// file key, and every dispatch body exists.
+// Every registered path and file resolves, every size key names a file key, and every dispatch
+// body exists.
 function checkRegistry(index) {
   const issues = [];
   for (const [k, p] of Object.entries(index.paths || {})) {
@@ -61,10 +63,7 @@ function checkRegistry(index) {
     if (!existsSync(abs)) issues.push(`file "${k}" -> ${p} does not exist`);
     else if (!isFile(abs)) issues.push(`file "${k}" -> ${p} is not a regular file`);
   }
-  const seed = index.auto_memory?.seed;
-  if (seed && !existsSync(fromRoot(seed))) issues.push(`auto_memory seed -> ${seed} does not exist`);
   const fileKeys = new Set(Object.keys(index.files || {}));
-  for (const k of Object.keys(index.buckets || {})) if (!fileKeys.has(k)) issues.push(`bucket key "${k}" has no matching file`);
   for (const k of Object.keys(index.sizes || {})) if (!fileKeys.has(k)) issues.push(`size key "${k}" has no matching file`);
   for (const [k, s] of Object.entries(index.skills?.dispatch || {})) {
     if (!s.body) issues.push(`dispatch "${k}" has no body path`);
@@ -81,11 +80,11 @@ function checkMemoryShape(index) {
     needPurpose(mem, "MEMORY", issues);
     for (const s of BIG6) if (!mem.includes(`## ${s}`)) issues.push(`MEMORY: missing Big-6 section "## ${s}"`);
     if (!mem.includes("\n---")) issues.push("MEMORY: missing --- divider");
-    if (!mem.includes("## LIFO")) issues.push("MEMORY: missing ## LIFO");
+    needSection(mem, "MEMORY", "LIFO", issues);
   }
   const ext = readRegisteredFile(index, "updatememory.memory_extended");
   if (ext === null) issues.push("updatememory.memory_extended not found");
-  else { needPurpose(ext, "MEMORY_EXTENDED", issues); if (!ext.includes("## LIFO")) issues.push("MEMORY_EXTENDED: missing ## LIFO"); needNoFence(ext, "MEMORY_EXTENDED", issues); }
+  else { needPurpose(ext, "MEMORY_EXTENDED", issues); needSection(ext, "MEMORY_EXTENDED", "LIFO", issues); }
   return issues;
 }
 
@@ -95,22 +94,20 @@ function checkSessionShape(index) {
   if (ses === null) { issues.push("updatesession.session not found"); }
   else {
     needPurpose(ses, "SESSION", issues);
-    if (!ses.includes("## Current State")) issues.push("SESSION: missing ## Current State");
+    needSection(ses, "SESSION", "Current State", issues);
     if (!ses.includes("\n---")) issues.push("SESSION: missing --- divider");
-    if (!ses.includes("## LIFO")) issues.push("SESSION: missing ## LIFO");
+    needSection(ses, "SESSION", "LIFO", issues);
   }
   const ext = readRegisteredFile(index, "updatesession.session_extended");
   if (ext === null) issues.push("updatesession.session_extended not found");
-  else { needPurpose(ext, "SESSION_EXTENDED", issues); if (!ext.includes("## LIFO")) issues.push("SESSION_EXTENDED: missing ## LIFO"); needNoFence(ext, "SESSION_EXTENDED", issues); }
+  else { needPurpose(ext, "SESSION_EXTENDED", issues); needSection(ext, "SESSION_EXTENDED", "LIFO", issues); }
   return issues;
 }
 
 // Each body carries a frontmatter name and description (the router shows the description) and
-// a Purpose callout. A plural AIDOCS/SKILLS/ is a pre-321 skill set the migration has not
-// brought into AIDOCS/SKILL/ yet.
+// a Purpose line.
 function checkSkillBodies(index) {
   const issues = [];
-  if (existsSync(fromRoot("./AIDOCS/SKILLS"))) issues.push("legacy AIDOCS/SKILLS/ (plural) present - migrate it into AIDOCS/SKILL/");
   const bodiesRel = index.paths?.skills_bodies;
   if (!bodiesRel || !existsSync(fromRoot(bodiesRel))) return issues;
   const dir = fromRoot(bodiesRel);
@@ -119,50 +116,27 @@ function checkSkillBodies(index) {
     if (!/^---\r?\n[\s\S]*?\r?\n---/.test(content)) { issues.push(`${f}: missing frontmatter block`); continue; }
     if (!frontmatterField(content, "name")) issues.push(`${f}: frontmatter missing name`);
     if (!frontmatterField(content, "description")) issues.push(`${f}: frontmatter missing description (sync-skills reads it into the router)`);
-    if (!/^\*\*Purpose:\*\*/m.test(content)) issues.push(`${f}: missing **Purpose:** callout`);
+    needPurpose(content, f, issues);
   }
   return issues;
 }
 
-// Every AGENTS.md link to a seed rule resolves, since a dangling link is always a bug. The
-// full mirror, every rule linked from AGENTS.md for a model that cannot load Claude's memory,
-// is opt-in through auto_memory.agents_mirror. FRICTION: on by default it failed once per
-// rule on every run, and a check that is always red trains everyone to skim the doctor.
-function checkAutoMemory(index) {
+// Claude finds the shared rules by itself, and AGENTS.md is how any other AI does, so the folder and
+// that line go together. A project from before 0.2 also has to let go of what described its old
+// rules. Its own engine only learns that step from the first sync, and a second one takes it.
+const OLD_RULE_LINK = /\]\(((?:feedback|reference|project|user)_[\w-]+\.md)\)/g;
+function checkRules(index) {
+  if (index.auto_memory !== undefined) return ["the rules from before 0.2 are still in place. Run /321 -UpdateSync once more, which swaps them for today's"];
   const issues = [];
-  const agentsRel = index.paths?.agents_md;
-  if (!agentsRel) return issues;
-  const agentsAbs = fromRoot(agentsRel);
-  const dirAbs = fromRoot(autoMemorySeed(index));
-  if (!existsSync(agentsAbs) || !existsSync(dirAbs)) return issues;
-  const seedFile = (f) => RULE_FILE.test(f) || PROFILE_FILE.test(f);
-  const linked = [...readFileSync(agentsAbs, "utf8").matchAll(/\]\(([^)/]+\.md)\)/g)].map((m) => m[1]).filter(seedFile);
-  const onDisk = readdirSync(dirAbs).filter(seedFile);
-  for (const l of linked) if (!onDisk.includes(l)) issues.push(`AGENTS auto-memory link "${l}" has no rule file`);
-  if (index.auto_memory?.agents_mirror !== true) return issues;
-  for (const f of onDisk) if (!linked.includes(f)) issues.push(`auto-memory "${f}" has no AGENTS pointer`);
-  return issues;
-}
-
-// The rule index (MEMORY.md in the seed, and in the runtime when the registry can reach
-// it) is a pointer list, and a pointer to a missing file is always a bug. FRICTION: the
-// index reconcile once carried upstream's placeholder-profile line into a project that
-// had renamed the profile, and nothing read the index to notice.
-function checkAutoMemoryIndex(index) {
-  const issues = [];
-  const homes = [["seed", fromRoot(autoMemorySeed(index))]];
-  const runtimeDir = autoMemoryRuntime(index);
-  if (runtimeDir) homes.push(["runtime", runtimeDir]);
-  for (const [label, dir] of homes) {
-    const md = join(dir, "MEMORY.md");
-    if (!existsSync(md)) continue;
-    for (const line of readFileSync(md, "utf8").split(/\r?\n/)) {
-      const hit = line.match(/\]\(([^)]+\.md)\)/);
-      if (!hit) continue;
-      const target = hit[1].replace(/^\.\//, "");
-      if (!existsSync(join(dir, target))) issues.push(`${label} rule index points at "${target}", which is not there`);
-    }
-  }
+  const agentsMd = index.paths?.agents_md ? fromRoot(index.paths.agents_md) : "";
+  const agents = isFile(agentsMd) ? readFileSync(agentsMd, "utf8") : "";
+  const laid = existsSync(fromRoot(RULES));
+  if (laid && !agents.includes(RULES)) issues.push(`AGENTS.md doesn't say that the shared rules are in ${RULES}, so only Claude finds them. Say it there, and that any other AI reads them first and that AGENTS.md wins where the two differ`);
+  if (!laid && agents.includes(RULES)) issues.push(`AGENTS.md sends an AI to ${RULES}, which isn't there. Take that part out, or copy the folder from 321_STD`);
+  const deadLink = [...agents.matchAll(OLD_RULE_LINK)].some(([, file]) => !existsSync(fromRoot(file)));
+  if (deadLink || agents.includes(OLD_RULES)) issues.push("AGENTS.md still points at the rules from before 0.2, which are gone. Take that part out");
+  const old = existsSync(fromRoot(OLD_RULES)) ? readdirSync(fromRoot(OLD_RULES)).filter((f) => f.endsWith(".md") && f !== "MEMORY.md").length : 0;
+  if (old > 0) issues.push(`${old} ${plural(old, "note", "notes")} of the project's own ${plural(old, "sits", "sit")} in ${OLD_RULES}, where nothing reads ${plural(old, "it", "them")} any more. Move what still counts into MEMORY, or into a rule in .claude/rules, then delete the folder`);
   return issues;
 }
 
@@ -181,16 +155,17 @@ function checkDispatch(index) {
   return issues;
 }
 
-// Every [+] bullet in a main file pairs with a ### sub-section in its EXTENDED. commit holds
-// staged writes to this, and doctor holds a direct-edit reconcile to it.
+// Every [+] bullet in a main file pairs with a ### sub-section in its EXTENDED.
 function checkOrphans(index) {
   const issues = [];
   for (const key of Object.keys(index.files || {})) {
     if (!index.files[`${key}_extended`]) continue;
     const main = readRegisteredFile(index, key);
-    const ext = readRegisteredFile(index, `${key}_extended`);
-    if (main === null || ext === null) continue;
-    for (const e of findOrphanBullets(main, ext)) issues.push(`${key}: ${e}`);
+    const entries = readRegisteredFile(index, `${key}_extended`)?.split("\n");
+    if (main === null || !entries) continue;
+    for (const anchor of main.split("\n").map(bulletExtendedAnchor).filter(Boolean)) {
+      if (!findLifoSubsectionBounds(entries, anchor)) issues.push(`${key}: the [+] bullet "${anchor}" has no ### entry in its EXTENDED file`);
+    }
   }
   return issues;
 }
@@ -204,7 +179,7 @@ function checkPrivacyLeak(index) {
   const giAbs = fromRoot("./.gitignore");
   if (!existsSync(giAbs)) return ["privacy is set but .gitignore is missing - secrets and project knowledge would be tracked"];
   if (mode === "public" && !hasPrivacyBlock(readFileSync(giAbs, "utf8"))) {
-    return ['privacy is "public" but .gitignore has no public gate - memory / auto-memory / WDDOCS / pruned archives would be tracked (run privacy --set public)'];
+    return ['privacy is "public" but .gitignore has no public gate - the notes, the rules, WDDOCS and the archives would be tracked (run privacy --set public)'];
   }
   return [];
 }
