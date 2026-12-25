@@ -7,25 +7,6 @@
       "to": "auto_memory.seed"
     },
     {
-      "name": "rename_skill_body_session_update",
-      "type": "skill_rename",
-      "from": "SKILL_SESSION-UPDATE.md",
-      "to": "SKILL_UPDATE-SESSION.md",
-      "flag_to": "-UpdateSession"
-    },
-    {
-      "name": "rename_skill_body_memory_update",
-      "type": "skill_rename",
-      "from": "SKILL_MEMORY-UPDATE.md",
-      "to": "SKILL_UPDATE-MEMORY.md",
-      "flag_to": "-UpdateMemory"
-    },
-    {
-      "name": "delete_skill_body_sync_folded",
-      "type": "skill_delete",
-      "file": "SKILL_SYNC.md"
-    },
-    {
       "name": "delete_tools_sync_reference_folded",
       "type": "file_delete",
       "file": "AIDOCS/tools/SYNC.md"
@@ -229,13 +210,6 @@
       "value": "./CHANGELOG.md"
     },
     {
-      "name": "rename_skill_body_code_watcher_start",
-      "type": "skill_rename",
-      "from": "SKILL_CODE-WATCHER.md",
-      "to": "SKILL_START-WATCHER.md",
-      "flag_to": "-StartWatcher"
-    },
-    {
       "name": "delete_pre_engine_memory_cli",
       "type": "file_delete",
       "file": "AIDOCS/tools/memory.mjs"
@@ -286,31 +260,6 @@
       "name": "delete_lib_git_drift_renamed_engine_drift",
       "type": "file_delete",
       "file": "AIDOCS/tools/lib/gitDrift.mjs"
-    },
-    {
-      "name": "delete_skill_update_session_shorter_runbooks",
-      "type": "skill_delete",
-      "file": "SKILL_UPDATE-SESSION.md"
-    },
-    {
-      "name": "delete_skill_update_memory_shorter_runbooks",
-      "type": "skill_delete",
-      "file": "SKILL_UPDATE-MEMORY.md"
-    },
-    {
-      "name": "delete_skill_update_review_shorter_runbooks",
-      "type": "skill_delete",
-      "file": "SKILL_UPDATE-REVIEW.md"
-    },
-    {
-      "name": "delete_skill_compact_shorter_runbooks",
-      "type": "skill_delete",
-      "file": "SKILL_COMPACT.md"
-    },
-    {
-      "name": "delete_skill_setup_shorter_runbooks",
-      "type": "skill_delete",
-      "file": "SKILL_SETUP.md"
     },
     {
       "name": "delete_pattern_audit_shorter_runbooks",
@@ -390,6 +339,27 @@
         "reference_codex_bridge.md",
         "reference_long_scripts_via_write_tool.md",
         "user_name.md"
+      ]
+    },
+    {
+      "name": "runbooks_become_commands",
+      "type": "runbooks_move",
+      "shared": [
+        "SKILL_AUTO-PUSH.md",
+        "SKILL_CODE-WATCHER.md",
+        "SKILL_COMPACT.md",
+        "SKILL_DEV-AUDIT.md",
+        "SKILL_MEMORY-UPDATE.md",
+        "SKILL_SESSION-UPDATE.md",
+        "SKILL_SETUP.md",
+        "SKILL_START-WATCHER.md",
+        "SKILL_STOP-WATCHER.md",
+        "SKILL_SYNC.md",
+        "SKILL_UPDATE-MEMORY.md",
+        "SKILL_UPDATE-REVIEW.md",
+        "SKILL_UPDATE-SESSION.md",
+        "SKILL_UPDATE-SYNC.md",
+        "SKILL_UPDATE.md"
       ]
     }
   ]

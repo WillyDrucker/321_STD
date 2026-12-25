@@ -11,26 +11,17 @@ import { cmdMark } from "./mark.mjs";
 import { cmdMergeStatus } from "./mergeStatus.mjs";
 import { cmdPrivacy } from "./privacy.mjs";
 import { cmdReview } from "./review.mjs";
-import { cmdRoute } from "./route.mjs";
 import { cmdScan } from "./scan.mjs";
 import { cmdSyncBacklog } from "./syncBacklogIssue.mjs";
-import { cmdSyncSkills } from "./syncSkills.mjs";
 import { cmdUpgrade } from "./upgrade.mjs";
 
 const on = { type: "boolean" };
 const value = (hint) => ({ type: "string", hint });
 
-// `run` gets the project's registry, the options and the other arguments. `takes` names those other
-// arguments, and `takesFlag` marks one that opens with a hyphen itself.
+// `run` gets the project's registry, the options and the other arguments, which `takes` names.
 export const COMMANDS = {
-  route: {
-    heading: "Every day",
-    run: cmdRoute,
-    takes: "<flag>",
-    takesFlag: true,
-    about: "Find the runbook for a /321 flag, and the project's files. Capitals and hyphens don't matter.",
-  },
   context: {
+    heading: "Every day",
     run: cmdContext,
     about: "Where an update starts: when the notes were last updated, what was said since then that this session no longer has in front of it, which dependencies came or went, the branch and the last commits.",
   },
@@ -44,7 +35,7 @@ export const COMMANDS = {
   },
   doctor: {
     run: cmdDoctor,
-    about: "Check the project: its files are where the registry says, the notes and runbooks have their shape, and git would publish no secret and nothing the privacy setting keeps local. Exit 20 on an error. exposure.skip_secret_scan in the registry lists path globs the secret check leaves out.",
+    about: "Check the project: its files are where the registry says, the notes have their shape, and git would publish no secret and nothing the privacy setting keeps local. Exit 20 on an error. exposure.skip_secret_scan in the registry lists path globs the secret check leaves out.",
   },
   scan: {
     run: cmdScan,
@@ -75,12 +66,7 @@ export const COMMANDS = {
   upgrade: {
     run: cmdUpgrade,
     options: { "dry-run": on },
-    about: "Bring the project up to the fetched version: the scripts, the shared runbooks, the shared rules and the router. Files under customizations stay. Every change is rehearsed first, so a failure stops it before anything is written.",
-  },
-  "sync-skills": {
-    run: cmdSyncSkills,
-    options: { "dry-run": on },
-    about: "Register the runbooks in AIDOCS/SKILL, after one is added, renamed or removed.",
+    about: "Bring the project up to the fetched version: the scripts, the shared commands and the shared rules. Files under customizations stay. Every change is rehearsed first, so a failure stops it before anything is written.",
   },
 
   init: {

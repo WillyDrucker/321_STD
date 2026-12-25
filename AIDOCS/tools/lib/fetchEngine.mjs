@@ -3,10 +3,10 @@
 // that read the fetched engine (compare, merge-status, upgrade) reach it through the guards here.
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { indexPath, installEngineDir, readJSON, repoRoot } from "./paths.mjs";
+import { indexPath, installEngineDir, readJSON, removeFolder, repoRoot } from "./paths.mjs";
 
 // Only what an engine command reads travels: the suite runs from the source repository, the
 // user's WDDOCS are never templated, the machine-local MCP config never leaves its machine, and
@@ -51,7 +51,7 @@ export function cmdFetchEngine(_index, { from, repo, ref = "main" }) {
   const dest = installEngineDir();
   // graduate removed INSTALL/, so a later sync recreates the parent.
   mkdirSync(dirname(dest), { recursive: true });
-  if (existsSync(dest)) rmSync(dest, { recursive: true, force: true });
+  removeFolder(dest);
 
   if (from) {
     const src = resolve(from);

@@ -182,11 +182,11 @@ test("context brings back what was said before a compaction, and leaves out what
   const early = [typed(-200, "before the last update"), answer(-190, "that was written down")];
   transcript("own", [...early, typed(10, "use blue for the buttons"), answer(20, "the buttons are blue")]);
   assert.match(await context("own"), /said since then: all of it is still in front of you/);
-  transcript("own", [...early, typed(10, "use blue for the buttons"), answer(20, "the buttons are blue"), compaction(30), typed(40, "/321 -Update")]);
+  transcript("own", [...early, typed(10, "use blue for the buttons"), answer(20, "the buttons are blue"), compaction(30), typed(40, "/321-Update")]);
   const out = await context("own");
   assert.match(out, /no longer in front of you: 2 messages, 9 words/);
   assert.match(out, /USER: use blue for the buttons\n\n\[.*\] SESSION: the buttons are blue\n$/);
-  assert.ok(!out.includes("before the last update") && !out.includes("/321 -Update"));
+  assert.ok(!out.includes("before the last update") && !out.includes("/321-Update"));
 });
 
 test("context brings back what another session said, whole", async () => {
@@ -202,7 +202,7 @@ test("context reads what was typed and picked, and nothing Claude Code added", a
     typed(50, [{ type: "text", text: "<ide_opened_file>secret path</ide_opened_file>look at this" }]),
     line(51, { type: "attachment", attachment: { type: "queued_command", origin: { kind: "human" }, prompt: "typed while it worked" } }),
     line(52, { type: "user", toolUseResult: { answers: { "Which color?": "Blue" } }, message: { content: [{ type: "tool_result", content: "x" }] } }),
-    typed(53, "<command-message>321 is running</command-message>\n<command-name>/321</command-name>\n<command-args>-Update -FULL</command-args>"),
+    typed(53, "<command-message>321-Update is running</command-message>\n<command-name>/321-Update</command-name>\n<command-args>-FULL</command-args>"),
     typed(54, `start ${words(500)} end`),
     line(55, { type: "user", origin: { kind: "task-notification" }, message: { content: "a program's message" } }),
     line(56, { type: "assistant", message: { stop_reason: "tool_use", content: [{ type: "text", text: "a step on the way" }] } }),
@@ -217,7 +217,7 @@ test("context reads what was typed and picked, and nothing Claude Code added", a
     ].map(([fields, content]) => line(58, { type: "user", message: { role: "user", content }, ...fields })),
   ]);
   const out = await context("own");
-  for (const there of ["USER: look at this", "USER: typed while it worked", "Which color?\nAnswer: Blue", "USER: /321 -Update -FULL", "[... 202 words left out ...]", "USER: sent by a program that drives the session"]) assert.ok(out.includes(there), there);
+  for (const there of ["USER: look at this", "USER: typed while it worked", "Which color?\nAnswer: Blue", "USER: /321-Update -FULL", "[... 202 words left out ...]", "USER: sent by a program that drives the session"]) assert.ok(out.includes(there), there);
   assert.match(out, /start word[\s\S]* end\n/);
   for (const gone of ["secret path", "a program's message", "a step on the way", "a helper's own talk", "the text of a skill", "a compaction's summary", "/model", "the model is set", "interrupted"]) assert.ok(!out.includes(gone), gone);
 });
@@ -251,7 +251,7 @@ test("context leaves out what a fork repeats, and keeps the order things were sa
 
 test("what lands while the notes are written waits for the next update", async () => {
   const minutes = (seconds) => (Date.now() - START) / 60_000 + seconds / 60;
-  transcript("own", [typed(1, "/321 -Update")]);
+  transcript("own", [typed(1, "/321-Update")]);
   transcript("other", [typed(5, "said before")]);
   assert.match(await context("own"), /said before/);
   transcript("other", [typed(5, "said before"), typed(minutes(0), "said meanwhile")]);

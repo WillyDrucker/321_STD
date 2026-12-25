@@ -2,16 +2,16 @@
 # kept across the copy and deferred out of the journal, a dry run that writes nothing, the
 # rehearsal that stops a failing op before any write, and containment.
 
-echo "=== T33: customizations[] preserves a project-edited canonical skill body across the copy ==="
+echo "=== T33: customizations[] keeps a shared command the project changed across the copy ==="
 CU="$BASE/customize"
 CUENG="$(mk_proj "$CU" CuProj)"
-printf '\nCUSTOM_MARKER_IN_SYNC: project-edited canonical body.\n' >> "$CU/AIDOCS/SKILL/SKILL_UPDATE-SYNC.md"
-set_custom "$CU" "AIDOCS/SKILL/SKILL_UPDATE-SYNC.md"
+printf '\nCUSTOM_MARKER_IN_SYNC: the project own version.\n' >> "$CU/.claude/skills/321-UpdateSync/SKILL.md"
+set_custom "$CU" ".claude/skills/321-UpdateSync/SKILL.md"
 CUSRC="$BASE/customizesrc"
 mk_src "$CUSRC" --empty-manifest
 node "$CUENG" fetch-engine --from "$CUSRC" >/dev/null 2>&1
 node "$CUENG" upgrade >/dev/null 2>&1
-grep -q 'CUSTOM_MARKER_IN_SYNC' "$CU/AIDOCS/SKILL/SKILL_UPDATE-SYNC.md" && pass "customizations[] preserved the project-edited SKILL_UPDATE-SYNC.md" || fail "customized SKILL_UPDATE-SYNC.md was overwritten"
+grep -q 'CUSTOM_MARKER_IN_SYNC' "$CU/.claude/skills/321-UpdateSync/SKILL.md" && pass "the project's version of /321-UpdateSync stays" || fail "the customized command was overwritten"
 
 echo "=== T36: upgrade --dry-run writes nothing (no file mutations, no registry write) ==="
 DR="$BASE/dryrun"
@@ -92,45 +92,6 @@ PCOUT2="$(node "$PCENG" upgrade 2>&1)"; PCCC2=$?
 [ "$PCCC2" = "20" ] && pass "file_add_template rejects absolute path with exit 20" || fail "file_add_template accepted absolute path (exit $PCCC2)"
 echo "$PCOUT2" | grep -q "must be project-relative" && pass "absolute path rejected with project-relative message" || fail "absolute path rejection lacks project-relative message"
 
-echo "=== T44: skill_delete and skill_rename reject non-basename inputs (containment) ==="
-SE44="$BASE/skillescape"
-SEENG_44="$(mk_proj "$SE44" SeProj)"
-SESRC="$BASE/skillescapesrc"
-mk_src "$SESRC"
-cat > "$SESRC/AIDOCS/MANIFEST.json" <<'EOF'
-{
-  "operations": [
-    { "name": "evil_skill_delete_escape", "type": "skill_delete", "file": "../escape.md" }
-  ]
-}
-EOF
-node "$SEENG_44" fetch-engine --from "$SESRC" >/dev/null 2>&1
-SEOUT="$(node "$SEENG_44" upgrade 2>&1)"; SECC=$?
-[ "$SECC" = "20" ] && pass "skill_delete rejects non-basename path with exit 20" || fail "skill_delete accepted non-basename (exit $SECC)"
-echo "$SEOUT" | grep -q "must be a bare SKILL_\*.md basename" && pass "skill_delete rejection names the basename rule" || fail "no basename-rule message in output"
-# skill_rename with a `from` that escapes
-cat > "$SESRC/AIDOCS/MANIFEST.json" <<'EOF'
-{
-  "operations": [
-    { "name": "evil_skill_rename_escape", "type": "skill_rename", "from": "../escape.md", "to": "SKILL_UPDATE-NEW.md" }
-  ]
-}
-EOF
-node "$SEENG_44" fetch-engine --from "$SESRC" >/dev/null 2>&1
-SE2OUT="$(node "$SEENG_44" upgrade 2>&1)"; SE2CC=$?
-[ "$SE2CC" = "20" ] && pass "skill_rename rejects non-basename \`from\` with exit 20" || fail "skill_rename accepted non-basename from (exit $SE2CC)"
-# skill_delete with a non-SKILL_*.md basename
-cat > "$SESRC/AIDOCS/MANIFEST.json" <<'EOF'
-{
-  "operations": [
-    { "name": "evil_skill_delete_wrong_prefix", "type": "skill_delete", "file": "NOT_A_SKILL.md" }
-  ]
-}
-EOF
-node "$SEENG_44" fetch-engine --from "$SESRC" >/dev/null 2>&1
-SE3OUT="$(node "$SEENG_44" upgrade 2>&1)"; SE3CC=$?
-[ "$SE3CC" = "20" ] && pass "skill_delete rejects non-SKILL_*.md basename" || fail "skill_delete accepted non-SKILL basename (exit $SE3CC)"
-
 echo "=== T64: file_delete skips a path listed in customizations[] ==="
 # An upstream cleanup op should not blow away a project's local work in a file the
 # customizations[] entry was meant to preserve. The op no-ops with a clear note; user
@@ -159,30 +120,6 @@ set_custom "$FDC"
 node "$FDCENG" fetch-engine --from "$FDCSRC" >/dev/null 2>&1
 node "$FDCENG" upgrade >/dev/null 2>&1
 [ ! -f "$FDC/AIDOCS/SCHEMA.json" ] && pass "after removing from customizations[], file_delete applies (reversal path - no manual journal reset needed)" || fail "file_delete did not apply after customizations[] cleared"
-
-echo "=== T65: skill_delete also honors customizations[] (consistency with file_delete) ==="
-# Same blast-radius concern: blindly deleting a customized skill body would lose work.
-SDC="$BASE/skilldelete-customize"
-SDCENG="$(mk_proj "$SDC" SdcProj)"
-# Plant a project-customized skill body (a copy of a canonical with project edits)
-cp "$REAL/AIDOCS/SKILL/SKILL_DEV-AUDIT.md" "$SDC/AIDOCS/SKILL/SKILL_LEGACY-CUSTOM.md"
-printf '\nLOCAL_CUSTOM_BODY_MARKER\n' >> "$SDC/AIDOCS/SKILL/SKILL_LEGACY-CUSTOM.md"
-set_custom "$SDC" "AIDOCS/SKILL/SKILL_LEGACY-CUSTOM.md"
-SDCSRC="$BASE/skilldelete-customize-src"
-mk_src "$SDCSRC"
-cat > "$SDCSRC/AIDOCS/MANIFEST.json" <<'EOF'
-{
-  "operations": [
-    { "name": "delete_customized_skill", "type": "skill_delete", "file": "SKILL_LEGACY-CUSTOM.md" }
-  ]
-}
-EOF
-node "$SDCENG" fetch-engine --from "$SDCSRC" >/dev/null 2>&1
-SDCOUT="$(node "$SDCENG" upgrade 2>&1)"; SDCCC=$?
-[ "$SDCCC" = "0" ] && pass "upgrade exits 0 when skill_delete hits a customized body" || fail "upgrade failed (exit $SDCCC): $SDCOUT"
-[ -f "$SDC/AIDOCS/SKILL/SKILL_LEGACY-CUSTOM.md" ] && pass "customized skill body PRESERVED across skill_delete op" || fail "customized skill body was deleted despite customizations[]"
-grep -q 'LOCAL_CUSTOM_BODY_MARKER' "$SDC/AIDOCS/SKILL/SKILL_LEGACY-CUSTOM.md" 2>/dev/null && pass "customized skill body content intact" || fail "customized skill body content lost"
-echo "$SDCOUT" | grep -q "deferred (customizations" && pass "upgrade report names the deferral reason (skill_delete + customizations[])" || fail "no customizations deferral note for skill_delete"
 
 echo "=== T74: customization-deferred ops stay out of operations_applied[] so the reversal path actually retries ==="
 # A deferred op stays out of the journal, so once its entry leaves customizations[] the

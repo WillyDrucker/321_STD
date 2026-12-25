@@ -1,17 +1,17 @@
 // doctorIntegrity.mjs - doctor's structural arm: the registry resolves, the memory and session
-// docs hold their shape, every [+] bullet has its EXTENDED sub-section, the skill bodies carry
-// their frontmatter, AGENTS.md and the shared rules agree, the dispatch matches its bodies, the
-// upgrade bookkeeping is well-formed, and .gitignore matches the privacy mode.
+// docs hold their shape, every [+] bullet has its EXTENDED sub-section, AGENTS.md says where the rules
+// and the commands are, nothing is left of an older version, the upgrade bookkeeping is well-formed,
+// and .gitignore matches the privacy mode.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { hasPrivacyBlock } from "./gitignore.mjs";
 import { bulletExtendedAnchor, findLifoSubsectionBounds, findSectionBounds } from "./markdown.mjs";
-import { fromRoot, isFile, RULES, readRegisteredFile } from "./paths.mjs";
+import { OLD_RUNBOOKS } from "./moveRunbooks.mjs";
+import { fromRoot, isFile, RULES, readRegisteredFile, SKILLS } from "./paths.mjs";
 import { OLD_RULES } from "./retireAutoMemory.mjs";
 import { reviewQueue } from "./review.mjs";
-import { frontmatterField, registeredSkills } from "./syncSkills.mjs";
 import { plural } from "./text.mjs";
 
 const BIG6 = ["Overview", "Stack", "Architecture", "Environment", "Pipeline", "Conventions"];
@@ -23,16 +23,14 @@ export function runIntegrityChecks(index) {
       "Registry":             checkRegistry(index),
       "Memory shape":         checkMemoryShape(index),
       "Session shape":        checkSessionShape(index),
-      "Skill bodies":         checkSkillBodies(index),
       "Orphan pairs":         checkOrphans(index),
       "Privacy gate":         checkPrivacyLeak(index),
       "Upgrade schema":       checkUpgradeSchema(index),
     },
     warns: {
       "Privacy drift":        checkPrivacyDrift(index),
-      "Skill dispatch":       checkDispatch(index),
       "Customizations":       checkCustomizedFiles(index),
-      "Rules":                checkRules(index),
+      "Rules and commands":   checkRulesAndCommands(index),
       "Review queue":         reviewQueue(index),
     },
   };
@@ -51,12 +49,12 @@ function needSection(content, label, heading, issues) {
   if (!findSectionBounds(content.split(/\r?\n/), heading)) issues.push(`${label}: missing ## ${heading}`);
 }
 
-// Every registered path and file resolves, every size key names a file key, and every dispatch
-// body exists.
+// Every registered path and file resolves, and every size key names a file key. TEMP is off git, so a
+// fresh clone has none until something needs it.
 function checkRegistry(index) {
   const issues = [];
   for (const [k, p] of Object.entries(index.paths || {})) {
-    if (!existsSync(fromRoot(p))) issues.push(`path "${k}" -> ${p} does not exist`);
+    if (k !== "temp" && !existsSync(fromRoot(p))) issues.push(`path "${k}" -> ${p} does not exist`);
   }
   for (const [k, p] of Object.entries(index.files || {})) {
     const abs = fromRoot(p);
@@ -65,10 +63,6 @@ function checkRegistry(index) {
   }
   const fileKeys = new Set(Object.keys(index.files || {}));
   for (const k of Object.keys(index.sizes || {})) if (!fileKeys.has(k)) issues.push(`size key "${k}" has no matching file`);
-  for (const [k, s] of Object.entries(index.skills?.dispatch || {})) {
-    if (!s.body) issues.push(`dispatch "${k}" has no body path`);
-    else if (!existsSync(fromRoot(s.body))) issues.push(`dispatch "${k}" body -> ${s.body} does not exist`);
-  }
   return issues;
 }
 
@@ -104,56 +98,30 @@ function checkSessionShape(index) {
   return issues;
 }
 
-// Each body carries a frontmatter name and description (the router shows the description) and
-// a Purpose line.
-function checkSkillBodies(index) {
-  const issues = [];
-  const bodiesRel = index.paths?.skills_bodies;
-  if (!bodiesRel || !existsSync(fromRoot(bodiesRel))) return issues;
-  const dir = fromRoot(bodiesRel);
-  for (const f of readdirSync(dir).filter((n) => /^SKILL_.+\.md$/.test(n))) {
-    const content = readFileSync(join(dir, f), "utf8");
-    if (!/^---\r?\n[\s\S]*?\r?\n---/.test(content)) { issues.push(`${f}: missing frontmatter block`); continue; }
-    if (!frontmatterField(content, "name")) issues.push(`${f}: frontmatter missing name`);
-    if (!frontmatterField(content, "description")) issues.push(`${f}: frontmatter missing description (sync-skills reads it into the router)`);
-    needPurpose(content, f, issues);
-  }
-  return issues;
-}
-
-// Claude finds the shared rules by itself, and AGENTS.md is how any other AI does, so the folder and
-// that line go together. A project from before 0.2 also has to let go of what described its old
-// rules. Its own engine only learns that step from the first sync, and a second one takes it.
+// Claude finds the shared rules and the commands by itself, and AGENTS.md is how any other AI does. A
+// project from an older version also has to let go of its old rules and runbooks. Its own engine only
+// learns those steps from the first sync, and a second one takes them.
 const OLD_RULE_LINK = /\]\(((?:feedback|reference|project|user)_[\w-]+\.md)\)/g;
-function checkRules(index) {
-  if (index.auto_memory !== undefined) return ["the rules from before 0.2 are still in place. Run /321 -UpdateSync once more, which swaps them for today's"];
+function checkRulesAndCommands(index) {
+  if (index.auto_memory !== undefined || index.skills !== undefined) return ["the update of 321_STD is only half done, with the old rules or runbooks still in place. Run `node AIDOCS/tools/engine.mjs fetch-engine`, then `node AIDOCS/tools/engine.mjs upgrade`"];
   const issues = [];
   const agentsMd = index.paths?.agents_md ? fromRoot(index.paths.agents_md) : "";
   const agents = isFile(agentsMd) ? readFileSync(agentsMd, "utf8") : "";
   const laid = existsSync(fromRoot(RULES));
   if (laid && !agents.includes(RULES)) issues.push(`AGENTS.md doesn't say that the shared rules are in ${RULES}, so only Claude finds them. Say it there, and that any other AI reads them first and that AGENTS.md wins where the two differ`);
   if (!laid && agents.includes(RULES)) issues.push(`AGENTS.md sends an AI to ${RULES}, which isn't there. Take that part out, or copy the folder from 321_STD`);
+  if (!agents.includes(SKILLS)) issues.push(`AGENTS.md doesn't say that the commands are folders in ${SKILLS}, so only Claude finds them. Say it there, and that any other AI opens the SKILL.md in one and follows it`);
   const deadLink = [...agents.matchAll(OLD_RULE_LINK)].some(([, file]) => !existsSync(fromRoot(file)));
   if (deadLink || agents.includes(OLD_RULES)) issues.push("AGENTS.md still points at the rules from before 0.2, which are gone. Take that part out");
-  const old = existsSync(fromRoot(OLD_RULES)) ? readdirSync(fromRoot(OLD_RULES)).filter((f) => f.endsWith(".md") && f !== "MEMORY.md").length : 0;
-  if (old > 0) issues.push(`${old} ${plural(old, "note", "notes")} of the project's own ${plural(old, "sits", "sit")} in ${OLD_RULES}, where nothing reads ${plural(old, "it", "them")} any more. Move what still counts into MEMORY, or into a rule in .claude/rules, then delete the folder`);
+  const notes = leftIn(OLD_RULES);
+  if (notes.length > 0) issues.push(`${notes.length} ${plural(notes.length, "note", "notes")} of the project's own ${plural(notes.length, "sits", "sit")} in ${OLD_RULES}, where nothing reads ${plural(notes.length, "it", "them")} any more. Move what still counts into MEMORY, or into a rule in .claude/rules, then delete the folder`);
+  const runbooks = leftIn(OLD_RUNBOOKS);
+  if (runbooks.length > 0) issues.push(`${OLD_RUNBOOKS} still holds ${runbooks.join(", ")}, where nothing finds ${plural(runbooks.length, "it", "them")} any more. Make a runbook a folder in ${SKILLS}, move anything else you still need, then delete the folder`);
   return issues;
 }
 
-// The dispatch is a copy of what the skill bodies say, rebuilt by sync-skills and by upgrade,
-// and nothing else says when a body changed. FRICTION: the template's own dispatch once
-// drifted from its bodies and nothing caught it.
-function checkDispatch(index) {
-  const issues = [];
-  const registered = index.skills?.dispatch || {};
-  for (const [key, live] of Object.entries(registeredSkills(index)?.dispatch || {})) {
-    const entry = registered[key];
-    if (!entry) { issues.push(`${live.body} is not registered. Run \`engine.mjs sync-skills\` to register it.`); continue; }
-    const drifted = entry.flag !== live.flag ? "flag" : (entry.description || "") !== live.description ? "description" : null;
-    if (drifted) issues.push(`dispatch "${key}" ${drifted} has drifted from its skill body. Run \`engine.mjs sync-skills\` to regenerate.`);
-  }
-  return issues;
-}
+// What's left in a folder that's no longer used, without its index.
+const leftIn = (folder) => (existsSync(fromRoot(folder)) ? readdirSync(fromRoot(folder)).filter((f) => ![".gitkeep", "MEMORY.md"].includes(f)) : []);
 
 // Every [+] bullet in a main file pairs with a ### sub-section in its EXTENDED.
 function checkOrphans(index) {

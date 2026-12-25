@@ -6,7 +6,7 @@
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { claudeProjectDir, customizedPaths, isContained } from "./paths.mjs";
+import { claudeProjectDir, customizedPaths, isContained, removeFolder, rootRelative } from "./paths.mjs";
 
 export const OLD_RULES = "AIDOCS/automemory";
 const KEPT = "TEMP/old-rules";
@@ -44,7 +44,7 @@ function retireFrom(dir, keep, { files, own }, dryRun) {
 export function applyAutoMemoryRetire({ files }, index, _source, root, dryRun) {
   const project = join(root, OLD_RULES);
   if (!isContained(root, project)) throw new Error(`${OLD_RULES} leads out of the project through a link`);
-  const inFolder = (path) => typeof path === "string" && path.replace(/\\/g, "/").replace(/^\.\//, "").startsWith(`${OLD_RULES}/`);
+  const inFolder = (path) => typeof path === "string" && rootRelative(path).startsWith(`${OLD_RULES}/`);
   const own = new Set([...customizedPaths(index)].filter(inFolder).map((path) => path.slice(OLD_RULES.length + 1)));
   const recorded = index.auto_memory !== undefined;
   // Where Claude Code keeps this folder's memory. The path 0.1 recorded isn't asked, since a second copy
@@ -53,7 +53,7 @@ export function applyAutoMemoryRetire({ files }, index, _source, root, dryRun) {
 
   const here = retireFrom(project, join(root, KEPT, "project"), { files, own }, dryRun);
   const claude = retireFrom(memory, join(root, KEPT, "claude"), { files, own }, dryRun);
-  if (!dryRun && existsSync(project) && readdirSync(project).every((name) => name === ".gitkeep")) rmSync(project, { recursive: true });
+  if (!dryRun && existsSync(project) && readdirSync(project).every((name) => name === ".gitkeep")) removeFolder(project);
   delete index.auto_memory;
   index.customizations = (index.customizations ?? []).filter((path) => !inFolder(path));
 

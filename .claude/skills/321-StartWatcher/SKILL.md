@@ -1,9 +1,8 @@
 ---
-name: startwatcher
-description: Keep talking with the user on their code page while they're away from the PC. -INSTALL puts the project on the page. /321 -StopWatcher ends it.
+description: Keep talking with the user on their code page while they're away from the PC. /321-StopWatcher ends it.
 ---
 
-# /321 -StartWatcher
+# /321-StartWatcher
 
 **Purpose:** Keep talking with the user on their code page while they're away from the PC.
 
@@ -23,7 +22,7 @@ description: Keep talking with the user on their code page while they're away fr
 - The page is all they see. On long work, post a few lines about every ten minutes, and repeat them in the final answer.
 - One channel per project, under its folder's name.
 
-**Putting a project on the page** (`-INSTALL`)
+**Putting a project on the page, the first time**
 
 1. Read `~/.321/code-page.json`: the folder with the scripts, the page's address, and any channel or label chosen by hand. If the file is missing, ask for the first two and write it.
 2. Unless one was chosen, the channel is the folder's name in lower case, with hyphens for anything else and 24 characters at most. The label is the folder's name as it is. If that would name an employer, a machine or a person, ask for another.

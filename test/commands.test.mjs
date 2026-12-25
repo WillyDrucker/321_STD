@@ -1,5 +1,5 @@
-// commands.test.mjs - the command surface: what's refused, what help prints, how a flag finds its
-// runbook, and that the runbooks name only commands and options the engine has.
+// commands.test.mjs - the engine's command line: what's refused and what help prints. And the shared
+// commands a person types: their shape, and that they name only what the engine has.
 
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -37,30 +37,39 @@ test("a mistyped option, a missing value or a stray argument stops the command a
   assert.ok(!existsSync(p.at("AIDOCS/tools/state.json")), "nothing ran");
 });
 
-test("route finds a runbook by its flag, however it's typed, and writes nothing", async () => {
-  for (const flag of ["-DevAudit", "-dev-audit", "devaudit", "--Dev-Audit"]) {
-    const { code, out } = await p.engine("route", flag);
-    assert.equal(code, 0);
-    assert.match(out, /^route: -DevAudit -> \.\/AIDOCS\/SKILL\/SKILL_DEV-AUDIT\.md$/m);
-    assert.match(out, /updatesession\.session: \.\/AIDOCS\/CommandsProj_SESSION\.md/);
-  }
-  const unknown = await p.engine("route", "-Nope");
-  assert.equal(unknown.code, 2);
-  assert.match(unknown.out, /no runbook for "Nope"\. The flags are .*-DevAudit/);
-  assert.ok(!existsSync(p.at("AIDOCS/tools/state.json")));
+const FOLDERS = join(REAL, ".claude/skills");
+const NAMES = ["321", "321-AutoPush", "321-DevAudit", "321-StartWatcher", "321-StopWatcher", "321-Update", "321-UpdateSync"];
+const shared = NAMES.map((name) => ({ name, text: readFileSync(join(FOLDERS, name, "SKILL.md"), "utf8") }));
+
+test("every shared command arrives, and nothing else does", () => {
+  assert.deepEqual(readdirSync(FOLDERS).sort(), NAMES);
+  assert.deepEqual(readdirSync(p.at(".claude/skills")).sort(), NAMES);
 });
 
-test("the runbooks name only commands and options the engine has", () => {
-  const dir = join(REAL, "AIDOCS/SKILL");
-  const files = [...readdirSync(dir).map((f) => join(dir, f)), join(REAL, ".claude/skills/321/SKILL.md"), join(REAL, "INSTALL/setup.md"), join(REAL, "AIDOCS/PROJECTNAME_DEV-AUDIT.md"), join(REAL, "AIDOCS/PROJECTNAME_AUTO-PUSH.md")];
-  const text = files.map((f) => readFileSync(f, "utf8")).join("\n");
+test("the shared commands name only what the engine has", () => {
+  const others = ["INSTALL/setup.md", "AGENTS.md", "AIDOCS/PROJECTNAME_DEV-AUDIT.md", "AIDOCS/PROJECTNAME_AUTO-PUSH.md"].map((f) => readFileSync(join(REAL, f), "utf8"));
+  const text = [...shared.map((c) => c.text), ...others].join("\n");
   const named = [...text.matchAll(/engine\.mjs ([a-z][a-z-]*)/g)].map((m) => m[1]);
   assert.ok(named.length >= 8, `only ${named.length} commands found`);
-  for (const name of named) assert.ok(Object.hasOwn(COMMANDS, name), `a runbook names ${name}`);
+  for (const name of named) assert.ok(Object.hasOwn(COMMANDS, name), `one names ${name}`);
+  // /321-UpdateSync gives its steps without the path to the engine.
+  for (const [, name] of shared.find((c) => c.name === "321-UpdateSync").text.matchAll(/`([a-z][a-z-]*)(?: --[^`]*)?`/g)) assert.ok(["help", "customizations"].includes(name) || Object.hasOwn(COMMANDS, name), `/321-UpdateSync names ${name}`);
   for (const [, code] of text.matchAll(/`(?:node AIDOCS\/tools\/engine\.mjs )?([^`\n]+)`/g)) {
     const [name, ...rest] = code.split(" ");
     if (!Object.hasOwn(COMMANDS, name)) continue;
-    for (const [, option] of rest.join(" ").matchAll(/--([a-z-]+)/g)) assert.ok(option === "root" || Object.hasOwn(COMMANDS[name].options ?? {}, option), `a runbook names ${name} --${option}`);
+    for (const [, option] of rest.join(" ").matchAll(/--([a-z-]+)/g)) assert.ok(option === "root" || Object.hasOwn(COMMANDS[name].options ?? {}, option), `one names ${name} --${option}`);
+  }
+});
+
+test("a shared command has its folder's name, says what it's for, and takes no switch but -AUTO and -FULL", () => {
+  for (const { name, text } of shared) {
+    const front = text.match(/^---\n([\s\S]*?)\n---\n/)[1];
+    assert.doesNotMatch(front, /^name:/m, name);
+    assert.match(front, /^description: \S/m, name);
+    assert.ok(text.includes(`\n# /${name}\n`), `${name}: the heading`);
+    const hint = front.match(/^argument-hint:(.*)$/m)?.[1];
+    assert.ok([undefined, ' "[-FULL]"', ' "[-AUTO | -FULL]"'].includes(hint), `${name}: ${hint}`);
+    for (const [, other] of text.matchAll(/\/(321-[A-Za-z]+)/g)) assert.ok(other === "321-Compact" || shared.some((c) => c.name === other), `${name} names /${other}`);
   }
 });
 

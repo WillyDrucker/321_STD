@@ -13,18 +13,21 @@ test("an install lays the rules and AGENTS.md says where they are", async () => 
   const p = await project("RulesProj");
   assert.deepEqual(rules(p), SHARED);
   assert.ok(SHARED.length >= 10 && SHARED.every((f) => f === f.toUpperCase().replace(/MD$/, "md")), SHARED.join(" "));
-  assert.match(p.read("AGENTS.md"), /## Rules\n\n- The shared rules are in `\.claude\/rules\/321_STD`/);
+  assert.match(p.read("AGENTS.md"), /## Rules\n\n- The shared rules are in \.claude\/rules\/321_STD\./);
   assert.ok(!existsSync(join(p.home, ".claude")), "an install writes nothing in the user's home");
   assert.deepEqual(readdirSync(p.at(".claude/rules")), ["321_STD"], "321_STD's own rules stay in 321_STD");
   await inOrder(p);
 });
 
-test("an install keeps the files that are there, and an earlier rules folder goes into the setup's archive", async () => {
-  const files = { "AGENTS.md": "# Ours\n", ".gitignore": "ours/\n", [`${RULES}/CODE.md`]: "# Code\n\nChanged here.\n" };
+test("an install keeps the files that are there, and what had a shared file's name goes into the setup's archive", async () => {
+  const [command, files] = [".claude/skills/321-Update/SKILL.md", { "AGENTS.md": "# Ours\n", ".gitignore": "ours/\n", [`${RULES}/CODE.md`]: "# Code\n\nChanged here.\n" }];
+  files[command] = "Update our own app.\n";
   const p = await project("Already", { files });
   assert.deepEqual([p.read("AGENTS.md"), p.read(".gitignore")], [files["AGENTS.md"], files[".gitignore"]]);
   assert.equal(p.read(`${RULES}/CODE.md`), readFileSync(join(REAL, RULES, "CODE.md"), "utf8"));
   assert.equal(p.read("AIDOCS/Already_SETUP_ARCHIVE/321_STD/CODE.md"), files[`${RULES}/CODE.md`]);
+  assert.equal(p.read(command), readFileSync(join(REAL, command), "utf8"));
+  assert.equal(p.read("AIDOCS/Already_SETUP_ARCHIVE/321-Update/SKILL.md"), files[command]);
 
   // A public one's .gitignore keeps its lines too, and still gets the gate.
   const open = await project("OpenOne", { git: true, init: ["--privacy", "public"], files: { ".gitignore": "ours/\n" } });
@@ -43,6 +46,9 @@ test("an install stops at a rules folder that leads out of the project", async (
   assert.match(out, /\.claude\/rules\/321_STD leads out of the project through a link/);
   assert.deepEqual([readdirSync(shared), readdirSync(p.at("other"))], [[], [".claude"]], "nothing was laid");
   await run(p, "init", p.at("other"), "--name", "Other", "--no-rules");
+  mkdirSync(p.at("third/.claude/skills"), { recursive: true });
+  symlinkSync(shared, p.at("third/.claude/skills/321-Update"), "junction");
+  assert.match((await p.engine("init", p.at("third"), "--name", "Third")).out, /\.claude\/skills\/321-Update leads out of the project through a link/);
   assert.deepEqual(readdirSync(shared), []);
 });
 
@@ -54,7 +60,7 @@ test("a project can go without them, and no sync brings them", async () => {
     await inOrder(p);
   };
   await without();
-  assert.match(p.read("AGENTS.md"), /## Layout[\s\S]*## Environment/, "the parts around it stay");
+  assert.match(p.read("AGENTS.md"), /## Start[\s\S]*## Only here/, "the parts around it stay");
   await sync(p);
   await without();
 
@@ -77,6 +83,7 @@ test("a sync makes the folder a copy of upstream's, and leaves the project's own
   assert.match(await sync(p, newer, "--dry-run"), /2 changed, .* 1 removed/);
   assert.equal(p.read(`${RULES}/NAMING.md`), "# Naming\n\nOurs.\n", "a dry run changes nothing");
   const out = await sync(p, newer);
+  assert.match(out, /REPLACE \.claude\/rules\/321_STD\/NAMING\.md \(/, "what it replaces is named, and what's new isn't");
   assert.match(out, /REMOVE \.claude\/rules\/321_STD\/DROPPED\.md\n/);
   assert.match(out, /SKIP \.claude\/rules\/321_STD\/NUDGES\.md/);
   assert.match(out, /LEFT \.claude\/rules\/321_STD\/KEPT\.md/);
@@ -91,10 +98,10 @@ test("a sync makes the folder a copy of upstream's, and leaves the project's own
 
 test("doctor says when AGENTS.md keeps the rules from any other AI", async () => {
   const p = await project("AgentsProj");
-  p.write("AGENTS.md", p.read("AGENTS.md").replace(/## Rules[\s\S]*?(?=## Environment)/, ""));
+  p.write("AGENTS.md", p.read("AGENTS.md").replace(/## Rules[\s\S]*?(?=## Only here)/, ""));
   const { code, out } = await p.engine("doctor");
   assert.equal(code, 0, out);
-  assert.match(out, /warning: \[Rules\] AGENTS\.md doesn't say that the shared rules are in/);
+  assert.match(out, /warning: \[Rules and commands\] AGENTS\.md doesn't say that the shared rules are in/);
   p.write("project_plan.md", "# Plan\n");
   p.write("AGENTS.md", `${readFileSync(join(REAL, "AGENTS.md"), "utf8")}\n- [The plan](project_plan.md)\n`);
   await inOrder(p);
@@ -125,7 +132,7 @@ test("a public project keeps the rules off git, and its gate follows a new versi
 test("going public names the project's own rules it takes off git", async () => {
   const p = await project("GoPublic", { git: true });
   p.write(".claude/rules/OURS.md", "# Ours\n");
-  p.write("AIDOCS/SKILL/SKILL_BACKLOG.md", "a runbook of our own\n");
+  p.write("AIDOCS/GUIDE/GUIDE_BACKLOG.md", "a guide of our own\n");
   p.write("AIDOCS/GoPublic_SESSION_ARCHIVE/old.md", "an old entry\n");
   p.git("add", "-A");
   p.git("commit", "-q", "-m", "a rule of our own");
@@ -134,7 +141,7 @@ test("going public names the project's own rules it takes off git", async () => 
   assert.equal(p.git("ls-files", ".claude/rules"), "");
   assert.equal(p.read(".claude/rules/OURS.md"), "# Ours\n");
   const kept = p.git("ls-files", "AIDOCS");
-  assert.match(kept, /SKILL_BACKLOG\.md/, "a runbook that's named like a note stays public");
+  assert.match(kept, /GUIDE_BACKLOG\.md/, "a guide that's named like a note stays public");
   assert.doesNotMatch(kept, /GoPublic_(?:MEMORY|SESSION|BACKLOG|DEV-AUDIT|AUTO-PUSH)/);
 });
 

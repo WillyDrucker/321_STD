@@ -6,7 +6,7 @@ import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { filesMatching, ignoredPaths, publishableFiles } from "./git.mjs";
-import { ENGINE_CLASS, readText, repoRoot } from "./paths.mjs";
+import { engineClass, readText, repoRoot } from "./paths.mjs";
 
 const LONG_FILE = 300;
 const LONG_COMMENT = 4;
@@ -35,7 +35,8 @@ function walk(root, rel = "", out = []) {
 // Every listed path, and the authored text files among them. In a project the shared files are
 // 321_STD's to audit, so they stay known to a doc's links and out of every measure.
 function authoredFiles(root, index) {
-  const shared = (rel) => index.privacy !== "full" && (rel.startsWith("INSTALL/") || ENGINE_CLASS.some((p) => rel === p || rel.startsWith(`${p}/`)));
+  const folders = index.privacy === "full" ? [] : ["INSTALL", ...engineClass(root)];
+  const shared = (rel) => folders.some((folder) => rel.startsWith(`${folder}/`));
   const listed = publishableFiles(root)?.files ?? walk(root);
   const exempt = filesMatching(root, EXEMPT) ?? new Set();
   const files = [];

@@ -76,53 +76,16 @@ RNABOUT="$(node "$RNABENG" upgrade 2>&1)"; RNABCC=$?
 [ "$RNABCC" = "0" ] && pass "registry_rename with both keys absent exits 0" || fail "upgrade failed on both-absent (exit $RNABCC): $RNABOUT"
 echo "$RNABOUT" | grep -q "nothing to rename" && pass "registry_rename reports 'nothing to rename' on both-absent" || fail "registry_rename did not report nothing-to-rename"
 
-echo "=== T40: rename manifest end-to-end (skill bodies + registry keys, idempotent on re-run) ==="
+echo "=== T40: a project from long ago catches up in one upgrade, and a second one finds nothing to do ==="
 LEG="$BASE/legacy-rename"
 LEGENG="$(mk_proj "$LEG" LegProj)"
-# Synthesize a legacy project: plant bodies under the old target-first names and one under its
-# newer name, a reference doc the engine no longer ships, and a SKILL_SYNC.md, revert the
-# _index.json file/bucket/size keys, and clear operations_applied so every op runs.
-cat > "$LEG/AIDOCS/SKILL/SKILL_SESSION-UPDATE.md" <<'EOF'
----
-name: sessionupdate
-description: legacy sessionupdate body for the rename test.
----
-
-# /321 -SessionUpdate
-
-**Purpose:** legacy.
-EOF
-cat > "$LEG/AIDOCS/SKILL/SKILL_MEMORY-UPDATE.md" <<'EOF'
----
-name: memoryupdate
-description: legacy memoryupdate body for the rename test.
----
-
-# /321 -MemoryUpdate
-
-**Purpose:** legacy.
-EOF
-cat > "$LEG/AIDOCS/SKILL/SKILL_UPDATE-REVIEW.md" <<'EOF'
----
-name: updatereview
-description: legacy updatereview body for the rename test.
----
-
-# /321 -UpdateReview
-
-**Purpose:** legacy.
-EOF
+# As an early version left it: runbooks under their first names, a reference doc the engine no longer
+# ships, the registry keys of that time, and an empty journal, so every op runs.
+mkdir -p "$LEG/AIDOCS/SKILL"
+for early in SESSION-UPDATE MEMORY-UPDATE UPDATE-REVIEW SYNC UPDATE; do
+  printf -- '---\nname: early\ndescription: An early runbook.\n---\n\n# Early\n\n**Purpose:** t.\n' > "$LEG/AIDOCS/SKILL/SKILL_$early.md"
+done
 printf '# Staging contract\n' > "$LEG/AIDOCS/tools/PATTERN-STAGING.md"
-cat > "$LEG/AIDOCS/SKILL/SKILL_SYNC.md" <<'EOF'
----
-name: sync
-description: legacy sync body for the rename test.
----
-
-# /321 -SYNC
-
-**Purpose:** legacy.
-EOF
 node -e '
 const f=process.argv[1],fs=require("fs");
 const j=JSON.parse(fs.readFileSync(f));
@@ -136,19 +99,15 @@ LEGSRC="$BASE/legacy-rename-src"
 mk_src "$LEGSRC" --real-manifest
 node "$LEGENG" fetch-engine --from "$LEGSRC" >/dev/null 2>&1
 LEGOUT="$(node "$LEGENG" upgrade 2>&1)"; LEGCC=$?
-[ "$LEGCC" = "0" ] && pass "rename manifest upgrade exits 0" || fail "upgrade failed (exit $LEGCC): $LEGOUT"
-[ ! -f "$LEG/AIDOCS/SKILL/SKILL_SESSION-UPDATE.md" ] && pass "skill_rename removed legacy SKILL_SESSION-UPDATE.md" || fail "legacy SKILL_SESSION-UPDATE.md still present"
-[ ! -f "$LEG/AIDOCS/SKILL/SKILL_UPDATE-SESSION.md" ] && [ ! -f "$LEG/AIDOCS/SKILL/SKILL_UPDATE-REVIEW.md" ] && pass "a runbook the engine dropped is gone" || fail "a dropped runbook is still there"
-[ ! -f "$LEG/AIDOCS/SKILL/SKILL_MEMORY-UPDATE.md" ] && pass "skill_rename removed legacy SKILL_MEMORY-UPDATE.md" || fail "legacy SKILL_MEMORY-UPDATE.md still present"
+[ "$LEGCC" = "0" ] && pass "the upgrade exits 0" || fail "upgrade failed (exit $LEGCC): $LEGOUT"
+[ ! -e "$LEG/AIDOCS/SKILL" ] && [ "$(ls "$LEG/.claude/skills")" = "$(ls "$REAL/.claude/skills")" ] && pass "the early runbooks are gone, and only the shared commands are there" || fail "an early runbook is still there, or became a command: $(ls "$LEG/.claude/skills")"
 [ ! -f "$LEG/AIDOCS/tools/PATTERN-STAGING.md" ] && pass "a reference doc the engine dropped is gone" || fail "a dropped reference doc is still there"
-[ ! -f "$LEG/AIDOCS/SKILL/SKILL_SYNC.md" ] && pass "skill_delete removed SKILL_SYNC.md (folded into UpdateSync)" || fail "SKILL_SYNC.md not deleted"
-node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));process.exit(j.files["updatememory.memory"] && j.files["updatesession.session"] ? 0 : 1)' "$LEG/AIDOCS/_index.json" && pass "registry_rename added updatememory.memory and updatesession.session" || fail "new file keys missing after rename"
-node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));process.exit(j.files["sessionupdate.session"]===undefined && j.files["memoryupdate.memory"]===undefined ? 0 : 1)' "$LEG/AIDOCS/_index.json" && pass "registry_rename removed legacy sessionupdate / memoryupdate file keys" || fail "legacy file keys still present after rename"
-node "$LEGENG" doctor 2>&1 | grep -q "everything is in order" && pass "doctor passes after rename manifest applies" || fail "doctor failed after rename"
+node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));process.exit(j.files["updatememory.memory"] && j.files["updatesession.session"] ? 0 : 1)' "$LEG/AIDOCS/_index.json" && pass "the file keys have their new names" || fail "new file keys missing after rename"
+node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1]));process.exit(j.files["sessionupdate.session"]===undefined && j.files["memoryupdate.memory"]===undefined ? 0 : 1)' "$LEG/AIDOCS/_index.json" && pass "the old file keys are gone" || fail "legacy file keys still present after rename"
+node "$LEGENG" doctor 2>&1 | grep -q "everything is in order" && pass "doctor is content after it" || fail "doctor failed after the upgrade"
 LEGAPPLIED_FIRST="$(reg_get "$LEG" engine.operations_applied)"
-node "$LEGENG" upgrade >/dev/null 2>&1
-LEGAPPLIED_SECOND="$(reg_get "$LEG" engine.operations_applied)"
-[ "$LEGAPPLIED_FIRST" = "$LEGAPPLIED_SECOND" ] && pass "rename manifest is idempotent on re-run (journal stable)" || fail "rename manifest re-applied ops (before=$LEGAPPLIED_FIRST after=$LEGAPPLIED_SECOND)"
+node "$LEGENG" fetch-engine --from "$LEGSRC" >/dev/null 2>&1
+node "$LEGENG" upgrade 2>&1 | grep -q "0 applied" && [ "$LEGAPPLIED_FIRST" = "$(reg_get "$LEG" engine.operations_applied)" ] && pass "a second upgrade applies nothing" || fail "a second upgrade applied something again"
 
 echo "=== T41: file_delete op removes an existing engine-class file, idempotent on re-run ==="
 FD="$BASE/filedelete"
@@ -245,12 +204,11 @@ reg_get "$SM" engine.operations_applied | grep -q "diff_real_section" && pass "t
 grep -q "(none yet)" "$SM/TEMP/engine-backup-pre-upgrade/AIDOCS/SmProj_DEV-AUDIT.md" && pass "the prior body of the data file is in the pre-upgrade snapshot" || fail "the replaced data-file body was not snapshotted"
 grep -q "SmProj keeps none open." "$SM/AIDOCS/SmProj_DEV-AUDIT.md" && pass "the real section took the body" || fail "the real section was not replaced"
 
-echo "=== T173: no delete or rename op in the shipped manifest names a path the engine ships today ==="
+echo "=== T173: no delete op in the shipped manifest names a path the engine ships today ==="
 # A legacy project with an empty journal replays every op, so a reused name would be deleted.
 LIVE="$(node -e '
 const fs=require("fs"),path=require("path"),root=process.argv[1];
-const at=(o)=>o.type==="file_delete"?o.file:o.type==="skill_delete"?`AIDOCS/SKILL/${o.file}`:o.type==="skill_rename"?`AIDOCS/SKILL/${o.from}`:null;
 const ops=JSON.parse(fs.readFileSync(path.join(root,"AIDOCS/MANIFEST.json"),"utf8")).operations;
-process.stdout.write(ops.filter((o)=>at(o)&&fs.existsSync(path.join(root,at(o)))).map((o)=>`${o.name} -> ${at(o)}`).join(" "));
+process.stdout.write(ops.filter((o)=>o.type==="file_delete"&&fs.existsSync(path.join(root,o.file))).map((o)=>`${o.name} -> ${o.file}`).join(" "));
 ' "$REAL")"
 [ -z "$LIVE" ] && pass "every retired path stays retired" || fail "a manifest op retires a live path: $LIVE"

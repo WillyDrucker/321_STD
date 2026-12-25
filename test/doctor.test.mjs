@@ -22,7 +22,21 @@ async function altered(rel, change, check) {
 const REGISTRY = "AIDOCS/_index.json";
 const registry = (change, check) => altered(REGISTRY, (text) => { const index = JSON.parse(text); change(index); return JSON.stringify(index, null, 2); }, check);
 
-test("a fresh project is in order", clean);
+test("a fresh project is in order, and so is a clone of one, which has no TEMP", async () => {
+  await clean();
+  rmSync(p.at("TEMP"), { recursive: true });
+  await clean();
+  assert.equal((await p.engine("review", "--note", "why")).code, 0);
+});
+
+test("a private project hears about commands and rules that git leaves out", async () => {
+  const q = await project("Ignored", { files: { ".gitignore": ".claude/\n" } });
+  q.git("init", "-q");
+  const left = async () => [...(await q.engine("doctor")).out.matchAll(/\[Left out of git\] git ignores (\S+), so a clone/g)].map((m) => m[1]);
+  assert.deepEqual(await left(), [".claude/skills/321/SKILL.md", ".claude/rules/321_STD/CODE.md"]);
+  q.registry((index) => { index.privacy = "public"; });
+  assert.deepEqual(await left(), [], "a public one keeps the rules out on purpose");
+});
 
 test("a registered file that's gone, or a folder in its place, is an error", async () => {
   const [file, aside] = [p.at("BACKLOG"), p.at("aside.md")];
@@ -41,18 +55,9 @@ test("notes that lost their shape are an error", async () => {
   await altered("SESSION", (t) => t.replace(/## LIFO[\s\S]*/, "## LIFO\n\n- [+] A headline alone\n"), () => finds(/the \[\+\] bullet "a-headline-alone" has no ### entry/));
 });
 
-test("a runbook without its description is an error, and one nobody registered is a warning until sync-skills runs", async () => {
-  await altered("AIDOCS/SKILL/SKILL_AUTO-PUSH.md", (t) => t.replace(/^description:.*\n/m, ""), () => finds(/frontmatter missing description/));
-  p.write("AIDOCS/SKILL/SKILL_EXTRA.md", "---\nname: extra\ndescription: The project's own.\n---\n\n# Extra\n\n**Purpose:** t.\n");
-  await finds(/warning: \[Skill dispatch\] .*SKILL_EXTRA\.md is not registered/, { code: 0 });
-  await p.engine("sync-skills");
-  await clean();
-  await registry((index) => { index.skills.dispatch.extra.description = "an old one"; }, () => finds(/dispatch "extra" description has drifted/, { code: 0 }));
-});
-
 test("a broken upgrade record is an error, and a protected file that's gone only warns", async () => {
   await registry((index) => { index.engine.operations_applied = "no list"; }, () => finds(/operations_applied is not an array/));
-  await registry((index) => { index.customizations = ["AIDOCS/SKILL/SKILL_GONE.md"]; }, () => finds(/warning: \[Customizations\] .*SKILL_GONE\.md" names a missing file/, { code: 0 }));
+  await registry((index) => { index.customizations = [".claude/skills/321-Gone/SKILL.md"]; }, () => finds(/warning: \[Customizations\] .*321-Gone\/SKILL\.md" names a missing file/, { code: 0 }));
 });
 
 test("the user's own wording is never doctor's business", async () => {

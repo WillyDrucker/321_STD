@@ -1,12 +1,13 @@
-// doctorExposure.mjs - doctor's exposure arm: what the repository would publish, read from git
-// rather than the .gitignore text, since an ignore rule never untracks an earlier file. It reads
-// the index plus what the next `add -A` takes. A secret-shaped string or a gated path tracked or
-// unignored is an error, a user home path warns, and off a repository it stays silent.
+// doctorExposure.mjs - doctor's exposure arm: what the repository would publish, read from git's index
+// and what the next `add -A` takes, since an ignore rule never untracks an earlier file. A secret or a
+// gated path is an error. A user home path warns, and so does a private project that leaves the
+// commands or the notes out of git. Off a repository it stays silent.
 
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { filesMatching, publishableFiles } from "./git.mjs";
-import { readText, repoRoot } from "./paths.mjs";
+import { readText, repoRoot, RULES, SKILLS } from "./paths.mjs";
 
 const MAX_BYTES = 512 * 1024;
 
@@ -61,6 +62,10 @@ const PUBLIC_LOCAL = [
   [/^AIDOCS\/ENV\/(?!\.gitkeep$)/, "an ENV doc"],
   [/^WDDOCS\/(?:ARCHIVE|DESIGN|IDEAS)\/(?!\.gitkeep$)/, "a WDDOCS doc"],
 ];
+
+// What a private project with a repository of its own keeps in it, one file for each place. A
+// .gitignore that names .claude is common, and a clone would go without the commands unnoticed.
+const IN_GIT = ["AGENTS.md", "AIDOCS/_index.json", `${SKILLS}/321/SKILL.md`, `${RULES}/CODE.md`];
 
 // The upstream template repo receives reports that quote private project content.
 const UPSTREAM_LOCAL = [[/^REVIEW\//, "a queued project review"]];
@@ -128,7 +133,8 @@ export function runExposureChecks(index) {
       });
     }
   }
-  const warnsOut = { "Machine paths": warns };
+  const left = found && index.privacy === "private" && existsSync(join(root, ".git")) ? IN_GIT.filter((rel) => existsSync(join(root, rel)) && !found.files.includes(rel)) : [];
+  const warnsOut = { "Machine paths": warns, "Left out of git": left.map((rel) => `git ignores ${rel}, so a clone or a cloud session goes without it. Take the line that names it out of .gitignore`) };
   if (skipNotes.length > 0) warnsOut["Secret scan skips"] = skipNotes;
   return { errors: { Exposure: errors }, warns: warnsOut };
 }

@@ -62,12 +62,12 @@ grep -q '"privacy": "full"' "$FULLP/AIDOCS/_index.json" && pass "full registry u
 echo "=== T18: init is refused where 321 is set up already, forced or not, and --force works on a fresh folder ==="
 FRC="$BASE/forced"
 mk_proj "$FRC" ForcedProj >/dev/null            # fresh -> becomes a 321 project
-printf '\nOur own line.\n' >> "$FRC/AIDOCS/SKILL/SKILL_UPDATE.md"
+printf '\nOur own line.\n' >> "$FRC/.claude/skills/321-Update/SKILL.md"
 FOUT="$(node "$RENG" init "$FRC" --name ForcedProj --force 2>&1)"; FCODE=$?
 FOUT2="$(node "$RENG" init "$FRC" --name ForcedProj 2>&1)"; FCODE2=$?
 [ "$FCODE$FCODE2" = "55" ] && pass "init is refused, with --force and without" || fail "init wrongly ran over an installed project (exits $FCODE, $FCODE2)"
-echo "$FOUT2" | grep -q -- "/321 -UpdateSync" && pass "the refusal names the way to a newer version" || fail "refusal message unclear (output: $FOUT2)"
-grep -q "Our own line" "$FRC/AIDOCS/SKILL/SKILL_UPDATE.md" && pass "an edited runbook is untouched" || fail "a refused init replaced an edited runbook"
+echo "$FOUT2" | grep -q -- "/321-UpdateSync" && pass "the refusal names the way to a newer version" || fail "refusal message unclear (output: $FOUT2)"
+grep -q "Our own line" "$FRC/.claude/skills/321-Update/SKILL.md" && pass "an edited command is untouched" || fail "a refused init replaced an edited command"
 FRF="$BASE/forcefresh"; mkdir -p "$FRF"
 node "$RENG" init "$FRF" --name FreshForce --force >/dev/null 2>&1 && pass "init --force still accepted on a fresh target" || fail "init --force wrongly refused on a fresh target"
 

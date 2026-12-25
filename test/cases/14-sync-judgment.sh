@@ -12,10 +12,10 @@ MSSRC="$BASE/merge-status-src"
 mk_src "$MSSRC" --empty-manifest
 # Identical case: local matches upstream verbatim (no customization in practice).
 # Diverged case: local has an extra marker the upstream lacks.
-printf '\nDIVERGED_LOCAL_MARKER\n' >> "$MS/AIDOCS/SKILL/SKILL_DEV-AUDIT.md"
+printf '\nDIVERGED_LOCAL_MARKER\n' >> "$MS/.claude/skills/321-DevAudit/SKILL.md"
 # Upstream-absent case: local has a file the upstream tree never shipped.
-printf 'project-only canonical edit\n' > "$MS/AIDOCS/SKILL/SKILL_NEVER-UPSTREAM.md"
-set_custom "$MS" "AIDOCS/SKILL/SKILL_AUTO-PUSH.md" "AIDOCS/SKILL/SKILL_DEV-AUDIT.md" "AIDOCS/SKILL/SKILL_NEVER-UPSTREAM.md"
+mkdir -p "$MS/.claude/skills/321-NeverUpstream"; printf 'project-only canonical edit\n' > "$MS/.claude/skills/321-NeverUpstream/SKILL.md"
+set_custom "$MS" ".claude/skills/321-AutoPush/SKILL.md" ".claude/skills/321-DevAudit/SKILL.md" ".claude/skills/321-NeverUpstream/SKILL.md"
 # Refuses cleanly when fetch was not run
 MSREFUSE="$(cd "$MS" && rm -rf INSTALL/engine && node "$MSENG" merge-status 2>&1)"; MSREFCC=$?
 echo "$MSREFUSE" | grep -q "no fetched engine" && pass "merge-status reports no fetched engine when INSTALL/engine missing" || fail "no missing-fetch message"
@@ -23,13 +23,13 @@ echo "$MSREFUSE" | grep -q "no fetched engine" && pass "merge-status reports no 
 # Fetch for the real run
 node "$MSENG" fetch-engine --from "$MSSRC" >/dev/null 2>&1
 MSOUT="$(node "$MSENG" merge-status 2>&1)"
-echo "$MSOUT" | grep -q "identical (1)" && pass "merge-status reports the identical case (SKILL_AUTO-PUSH.md untouched locally)" || fail "merge-status missed the identical case (output: $MSOUT)"
-echo "$MSOUT" | grep -q "AIDOCS/SKILL/SKILL_AUTO-PUSH.md" && pass "merge-status names the identical entry" || fail "merge-status did not name the identical entry"
+echo "$MSOUT" | grep -q "identical (1)" && pass "merge-status reports the identical case (321-AutoPush untouched locally)" || fail "merge-status missed the identical case (output: $MSOUT)"
+echo "$MSOUT" | grep -q ".claude/skills/321-AutoPush/SKILL.md" && pass "merge-status names the identical entry" || fail "merge-status did not name the identical entry"
 echo "$MSOUT" | grep -q "diverged (1)" && pass "merge-status reports the diverged case (local has the extra marker)" || fail "merge-status missed the diverged case"
-echo "$MSOUT" | grep -q "AIDOCS/SKILL/SKILL_DEV-AUDIT.md" && pass "merge-status names the diverged entry" || fail "merge-status did not name the diverged entry"
+echo "$MSOUT" | grep -q ".claude/skills/321-DevAudit/SKILL.md" && pass "merge-status names the diverged entry" || fail "merge-status did not name the diverged entry"
 echo "$MSOUT" | grep -q "upstream-absent (1)" && pass "merge-status reports the upstream-absent case (local file with no upstream)" || fail "merge-status missed the upstream-absent case"
-echo "$MSOUT" | grep -q "AIDOCS/SKILL/SKILL_NEVER-UPSTREAM.md" && pass "merge-status names the upstream-absent entry" || fail "merge-status did not name the upstream-absent entry"
-echo "$MSOUT" | grep -q "MANIFEST.json names in a delete or retire op" && pass "merge-status says which upstream-absent files the next upgrade deletes" || fail "no word on what the next upgrade deletes"
+echo "$MSOUT" | grep -q ".claude/skills/321-NeverUpstream/SKILL.md" && pass "merge-status names the upstream-absent entry" || fail "merge-status did not name the upstream-absent entry"
+echo "$MSOUT" | grep -q "MANIFEST.json names in a delete, retire or move op" && pass "merge-status says which upstream-absent files the next upgrade deletes" || fail "no word on what the next upgrade deletes"
 # Empty customizations[]: clean no-op
 set_custom "$MS"
 EMPTY="$(node "$MSENG" merge-status 2>&1)"
@@ -44,9 +44,9 @@ ADENG="$(mk_proj "$AD" AdProj)"
 ADSRC="$BASE/auto-drop-src"
 mk_src "$ADSRC" --empty-manifest
 # Same shape as T67: identical / diverged / upstream-absent
-printf '\nDIVERGED_LOCAL_MARKER\n' >> "$AD/AIDOCS/SKILL/SKILL_DEV-AUDIT.md"
-printf 'project-only canonical edit\n' > "$AD/AIDOCS/SKILL/SKILL_NEVER-UPSTREAM.md"
-set_custom "$AD" "AIDOCS/SKILL/SKILL_AUTO-PUSH.md" "AIDOCS/SKILL/SKILL_DEV-AUDIT.md" "AIDOCS/SKILL/SKILL_NEVER-UPSTREAM.md"
+printf '\nDIVERGED_LOCAL_MARKER\n' >> "$AD/.claude/skills/321-DevAudit/SKILL.md"
+mkdir -p "$AD/.claude/skills/321-NeverUpstream"; printf 'project-only canonical edit\n' > "$AD/.claude/skills/321-NeverUpstream/SKILL.md"
+set_custom "$AD" ".claude/skills/321-AutoPush/SKILL.md" ".claude/skills/321-DevAudit/SKILL.md" ".claude/skills/321-NeverUpstream/SKILL.md"
 node "$ADENG" fetch-engine --from "$ADSRC" >/dev/null 2>&1
 ADOUT="$(node "$ADENG" merge-status --auto-drop-clean 2>&1)"
 echo "$ADOUT" | grep -q "dropped 1 entry" && pass "auto-drop-clean reports the one clean drop (identical only - upstream-absent now retained for AI judgment)" || fail "auto-drop-clean did not report 1 drop (output: $ADOUT)"
@@ -56,7 +56,7 @@ echo "$ADOUT" | grep -q "1 diverged" && pass "auto-drop-clean reports the diverg
 echo "$ADOUT" | grep -q "1 upstream-absent" && pass "auto-drop-clean reports the upstream-absent remainder count" || fail "no upstream-absent count in summary"
 # _index.json keeps both diverged AND upstream-absent (safety: upstream-absent no longer auto-drops)
 ADREMAIN="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).customizations.sort().join(","))' "$AD/AIDOCS/_index.json")"
-[ "$ADREMAIN" = "AIDOCS/SKILL/SKILL_DEV-AUDIT.md,AIDOCS/SKILL/SKILL_NEVER-UPSTREAM.md" ] && pass "_index.json customizations[] retained both judgment-required entries (diverged + upstream-absent)" || fail "customizations[] left as: $ADREMAIN"
+[ "$ADREMAIN" = ".claude/skills/321-DevAudit/SKILL.md,.claude/skills/321-NeverUpstream/SKILL.md" ] && pass "_index.json customizations[] retained both judgment-required entries (diverged + upstream-absent)" || fail "customizations[] left as: $ADREMAIN"
 # Re-fetch (engine cleanup) for idempotency check
 node "$ADENG" fetch-engine --from "$ADSRC" >/dev/null 2>&1
 ADRERUN="$(node "$ADENG" merge-status --auto-drop-clean 2>&1)"
@@ -77,17 +77,17 @@ SCSRC="$BASE/safety-classes-src"
 mk_src "$SCSRC" --empty-manifest
 # both-absent: no file in project, no file in upstream (the source repo never had it either)
 # local-absent: upstream has the file, project deleted it
-rm "$SC/AIDOCS/SKILL/SKILL_DEV-AUDIT.md"
-set_custom "$SC" "AIDOCS/SKILL/SKILL_BOTH-ABSENT.md" "AIDOCS/SKILL/SKILL_DEV-AUDIT.md"
+rm "$SC/.claude/skills/321-DevAudit/SKILL.md"
+set_custom "$SC" ".claude/skills/321-BothAbsent/SKILL.md" ".claude/skills/321-DevAudit/SKILL.md"
 node "$SCENG" fetch-engine --from "$SCSRC" >/dev/null 2>&1
 SCSTATUS="$(node "$SCENG" merge-status 2>&1)"
-echo "$SCSTATUS" | grep -q "both-absent (1)" && pass "merge-status surfaces the both-absent class for SKILL_BOTH-ABSENT.md" || fail "no both-absent class in read-only output"
-echo "$SCSTATUS" | grep -q "local-absent (1)" && pass "merge-status surfaces the local-absent class for SKILL_DEV-AUDIT.md" || fail "no local-absent class in read-only output"
+echo "$SCSTATUS" | grep -q "both-absent (1)" && pass "merge-status surfaces the both-absent class for 321-BothAbsent" || fail "no both-absent class in read-only output"
+echo "$SCSTATUS" | grep -q "local-absent (1)" && pass "merge-status surfaces the local-absent class for 321-DevAudit" || fail "no local-absent class in read-only output"
 SCOUT="$(node "$SCENG" merge-status --auto-drop-clean 2>&1)"
 echo "$SCOUT" | grep -q "dropped 1 entry" && pass "auto-drop-clean drops both-absent without AI judgment" || fail "auto-drop-clean did not drop both-absent (output: $SCOUT)"
 echo "$SCOUT" | grep -q "both-absent" && pass "auto-drop-clean labels the both-absent drop" || fail "no both-absent label"
 # local-absent must survive: dropping would let upgrade copy the file back
-[ "$(reg_get "$SC" customizations)" = '["AIDOCS/SKILL/SKILL_DEV-AUDIT.md"]' ] && pass "local-absent customization survived auto-drop-clean (safety: upgrade would restore the file otherwise)" || fail "local-absent class wrongly dropped (customizations[] left as: $(reg_get "$SC" customizations))"
+[ "$(reg_get "$SC" customizations)" = '[".claude/skills/321-DevAudit/SKILL.md"]' ] && pass "local-absent customization survived auto-drop-clean (safety: upgrade would restore the file otherwise)" || fail "local-absent class wrongly dropped (customizations[] left as: $(reg_get "$SC" customizations))"
 
 echo "=== T79: compare reports the version delta and pending manifest ops (the read-only is-there-anything-to-sync check) ==="
 # Answers "do I need to sync" without a hand-rolled manifest diff: the local version and

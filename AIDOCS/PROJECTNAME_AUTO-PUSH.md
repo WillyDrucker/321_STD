@@ -1,6 +1,6 @@
 # PROJECTNAME - Auto-Push
 
-**Purpose:** How this project ships, in commands that work as they stand. `/321 -AutoPush` follows it, so correct it as soon as a check or a step changes. Other docs point here instead of repeating it.
+**Purpose:** How this project ships, in commands that work as they stand. `/321-AutoPush` follows it, so correct it as soon as a check or a step changes. Other docs point here instead of repeating it.
 
 ## Checks
 

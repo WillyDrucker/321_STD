@@ -64,7 +64,7 @@ export function cmdMergeStatus(index, options) {
     for (const r of localAbsent) console.log(`    - ${r}`);
   }
   if (upstreamAbsent.length > 0) {
-    console.log(`  upstream-absent (${upstreamAbsent.length}) - project has the file, upstream does not. Once it's off the list, the next upgrade deletes any of these in ${RULES}, and any that MANIFEST.json names in a delete or retire op, so keep that entry until your change has found another home. Anything else is the project's own, which no upgrade touches, so drop the entry:`);
+    console.log(`  upstream-absent (${upstreamAbsent.length}) - project has the file, upstream does not. Once it's off the list, the next upgrade deletes any of these in ${RULES}, and any that MANIFEST.json names in a delete, retire or move op, so keep that entry until your change has found another home. Anything else is the project's own, which no upgrade touches, so drop the entry:`);
     for (const r of upstreamAbsent) console.log(`    - ${r}`);
   }
 

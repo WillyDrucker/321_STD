@@ -24,10 +24,10 @@
 
 ## Conventions
 
-(fill in - branching, version policy, skill router, quality gates, code-review posture)
+(fill in - branching, version policy, quality gates, code-review posture)
 
 ---
 
 ## LIFO
 
-(no entries yet - `/321 -Update` adds them)
+(no entries yet - `/321-Update` adds them)

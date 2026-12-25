@@ -21,10 +21,10 @@ export function cmdCompare(index) {
 
   if (pending.length === 0) {
     if (localVersion === upstreamVersion) console.log("  up to date - no operations pending, nothing to sync.");
-    else console.log("  engine-only refresh - the version bumped but no structural operations are pending. -UpdateSync copies the new engine code.");
+    else console.log("  engine-only refresh - the version bumped but no structural operations are pending. Run `upgrade` to copy the new files.");
     return;
   }
   console.log(`  ${pending.length} operation(s) pending (in the upstream manifest, not yet in engine.operations_applied[]):`);
   for (const op of pending) console.log(`    - ${op.name} (${op.type})`);
-  console.log("  Run /321 -UpdateSync to apply.");
+  console.log("  Run `upgrade` to apply them.");
 }

@@ -9,27 +9,25 @@ mk_proj() {
   echo "$dir/AIDOCS/tools/engine.mjs"
 }
 
-# mk_src <dir> [--version <v>] [--empty-manifest|--real-manifest] [--no-router]
-# An upgrade source copied from the real repo: engine, skill bodies, shared rules, registry, and
-# router. It carries no MANIFEST.json unless asked, so a lane can lay its own.
+# mk_src <dir> [--version <v>] [--empty-manifest|--real-manifest]
+# An upgrade source copied from the real repo: engine, shared commands, shared rules and registry. It
+# carries no MANIFEST.json unless asked, so a lane can lay its own.
 mk_src() {
   local dir="$1"; shift
-  local version="" manifest="" router=1
+  local version="" manifest=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --version) version="$2"; shift 2 ;;
       --empty-manifest) manifest="empty"; shift ;;
       --real-manifest) manifest="real"; shift ;;
-      --no-router) router=0; shift ;;
       *) echo "mk_src: unknown flag $1" >&2; return 1 ;;
     esac
   done
-  mkdir -p "$dir/AIDOCS" "$dir/.claude/skills/321" "$dir/.claude/rules"
+  mkdir -p "$dir/AIDOCS" "$dir/.claude/rules"
   cp -r "$REAL/AIDOCS/tools" "$dir/AIDOCS/tools"
-  cp -r "$REAL/AIDOCS/SKILL" "$dir/AIDOCS/SKILL"
+  cp -r "$REAL/.claude/skills" "$dir/.claude/skills"
   cp -r "$REAL/.claude/rules/321_STD" "$dir/.claude/rules/321_STD"
   cp "$REAL/AIDOCS/_index.json" "$dir/AIDOCS/_index.json"
-  [ "$router" = "1" ] && cp "$REAL/.claude/skills/321/SKILL.md" "$dir/.claude/skills/321/SKILL.md"
   [ -n "$version" ] && set_version "$dir" "$version"
   [ "$manifest" = "empty" ] && printf '{ "operations": [] }\n' > "$dir/AIDOCS/MANIFEST.json"
   [ "$manifest" = "real" ] && cp "$REAL/AIDOCS/MANIFEST.json" "$dir/AIDOCS/MANIFEST.json"

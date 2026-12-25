@@ -1,10 +1,10 @@
-// upgradeOpsFiles.mjs - the manifest ops that change the project tree: skill_delete,
-// skill_rename, file_add_template, file_delete, folder_add, and section_text_diff. Every target is
-// held to the project root, and a customizations[] path defers a destructive op, which keeps it out
-// of the journal so the run after the opt-out is dropped applies it.
+// upgradeOpsFiles.mjs - the manifest ops that change the project tree: file_add_template, file_delete,
+// folder_add and section_text_diff. Every target is held to the project root, and a customizations[]
+// path defers a destructive op, which keeps it out of the journal so the run after the opt-out is
+// dropped applies it.
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 
 import { customizedPaths, isContained } from "./paths.mjs";
 
@@ -22,43 +22,6 @@ function resolveContained(opName, root, relPath) {
     throw new Error(`${opName}: "${relPath}" escapes the project root`);
   }
   return target;
-}
-
-// A skill op names a bare SKILL_*.md basename, never a path, so it cannot reach outside
-// AIDOCS/SKILL.
-function requireSkillBasename(opName, field, value) {
-  if (!value || value !== basename(value) || !/^SKILL_.+\.md$/.test(value)) {
-    throw new Error(`${opName}: "${field}" must be a bare SKILL_*.md basename (got ${JSON.stringify(value)})`);
-  }
-}
-
-export function applySkillDelete(op, index, _source, root, dryRun) {
-  requireSkillBasename("skill_delete", "file", op.file);
-  const relPath = `AIDOCS/SKILL/${op.file}`;
-  if (customizedPaths(index).has(relPath)) {
-    return { applied: false, deferred: true, note: `${op.file} deferred (customizations[]) - remove from customizations[] to apply` };
-  }
-  const target = join(root, "AIDOCS", "SKILL", op.file);
-  if (!existsSync(target)) return { applied: false, note: `${op.file} already absent` };
-  if (!dryRun) rmSync(target, { force: true });
-  return { applied: true, note: `removed ${relPath}` };
-}
-
-export function applySkillRename(op, index, _source, root, dryRun) {
-  // The rename deletes the old body, and the copy lands the new one. A customized old body is
-  // kept, so both coexist until the entry is dropped and the sync re-runs.
-  requireSkillBasename("skill_rename", "from", op.from);
-  requireSkillBasename("skill_rename", "to", op.to);
-  const oldRel = `AIDOCS/SKILL/${op.from}`;
-  if (customizedPaths(index).has(oldRel)) {
-    return { applied: false, deferred: true, note: `${op.from} deferred (customizations[]) - remove from customizations[] to apply (new ${op.to} still arrives via copy)` };
-  }
-  const oldTarget = join(root, "AIDOCS", "SKILL", op.from);
-  if (!existsSync(oldTarget)) {
-    return { applied: false, note: `${op.from} already absent (new ${op.to} arrives via copy)` };
-  }
-  if (!dryRun) rmSync(oldTarget, { force: true });
-  return { applied: true, note: `removed ${oldRel} (new ${op.to} arrives via copy)` };
 }
 
 export function applyFileAddTemplate(op, index, _source, root, dryRun) {

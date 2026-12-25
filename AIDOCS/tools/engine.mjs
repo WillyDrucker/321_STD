@@ -10,10 +10,8 @@ import { loadIndex, setRoot } from "./lib/paths.mjs";
 
 const refuse = (message) => { console.error(message); process.exit(2); };
 
-function read(name, { options, takes, takesFlag }, args) {
-  // route's argument is a /321 flag, which opens with a hyphen of its own.
-  const given = takesFlag ? args.map((a) => (a.startsWith("--root") ? a : a.replace(/^-+/, ""))) : args;
-  try { return parseArgs({ args: given, options: { root: { type: "string" }, ...options }, allowPositionals: Boolean(takes) }); }
+function read(name, { options, takes }, args) {
+  try { return parseArgs({ args, options: { root: { type: "string" }, ...options }, allowPositionals: Boolean(takes) }); }
   catch (e) { return refuse(`${name}: ${e.message}\nUsage: ${usage(name)}`); }
 }
 

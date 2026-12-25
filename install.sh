@@ -93,9 +93,6 @@ node "$ENGINE/AIDOCS/tools/engine.mjs" "$@"
 cd "$TARGET"
 
 echo ""
-echo "Registering skills..."
-node AIDOCS/tools/engine.mjs sync-skills
-echo ""
 echo "Health check..."
 if ! node AIDOCS/tools/engine.mjs doctor; then
   if [ "$existing" = true ]; then

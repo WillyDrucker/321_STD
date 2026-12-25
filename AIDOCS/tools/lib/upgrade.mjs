@@ -1,16 +1,13 @@
 // upgrade.mjs - drives the project up to the fetched engine, backing the `upgrade` command: the
-// manifest ops the journal lacks, the engine-class copy, a public project's gate, the skill
-// dispatch, and the version bump, in one pass. The ops and the copy rehearse first, and a failure
-// stops the run before a write.
+// manifest ops the journal lacks, the engine-class copy, a public project's gate and the version bump,
+// in one pass. The ops and the copy rehearse first, and a failure stops the run before a write.
 
 import { engineDriftNote } from "./engineDrift.mjs";
 import { fetchedEngine } from "./fetchEngine.mjs";
 import { clearInstall } from "./graduate.mjs";
 import { customizedPaths, repoRoot, saveIndex } from "./paths.mjs";
 import { refreshGate } from "./privacy.mjs";
-import { reconcileRouterQuickRef } from "./routerQuickRef.mjs";
 import { stampSynced } from "./state.mjs";
-import { flagFromFilename, registeredSkills } from "./syncSkills.mjs";
 import { copyEngineClass, snapshotPriorEngine } from "./upgradeCopy.mjs";
 import { HANDLERS } from "./upgradeOps.mjs";
 
@@ -53,8 +50,7 @@ export function cmdUpgrade(index, options) {
   index.engine = index.engine || {};
   index.engine.operations_applied = index.engine.operations_applied || [];
   index.customizations = index.customizations || [];
-  const skip = customizedPaths(index);
-  const scripts = [...skip].filter((p) => p.startsWith("AIDOCS/tools/"));
+  const scripts = [...customizedPaths(index)].filter((p) => p.startsWith("AIDOCS/tools/"));
   if (scripts.length > 0) refuse(`upgrade${tag}: a script can't be kept back, since the ones around it change. Nothing changed.`, [`Take ${scripts.join(", ")} off customizations, and send what you changed there to 321_STD with review.`]);
   const journal = new Set(index.engine.operations_applied);
   const missing = operations.filter((op) => !journal.has(op.name));
@@ -62,10 +58,11 @@ export function cmdUpgrade(index, options) {
   // A dry run reports the rehearsal itself. A real run snapshots the engine-class state only
   // once the rehearsal passes, before any handler writes: AIDOCS/ is gitignored on a public
   // project, so the snapshot is its only way back.
-  const rehearsal = runOps(missing, dryRun ? index : structuredClone(index), source, root, true);
+  const rehearsed = dryRun ? index : structuredClone(index);
+  const rehearsal = runOps(missing, rehearsed, source, root, true);
   if (rehearsal.counts.failed > 0) refuse(`upgrade${tag}: ${rehearsal.counts.failed} operation(s) failed - nothing changed. Resolve and re-run.`, rehearsal.notes);
   let copyReport;
-  try { copyReport = copyEngineClass(source, root, skip, true); refreshGate(index, root, true); }
+  try { copyReport = copyEngineClass(source, root, customizedPaths(rehearsed), true); refreshGate(index, root, true); }
   catch (e) { refuse(`upgrade${tag}: ${e.message}. Nothing changed.`); }
   if (!dryRun) {
     try { snapshotPriorEngine(root); }
@@ -78,14 +75,8 @@ export function cmdUpgrade(index, options) {
   // journal is never written. Every op is idempotent, so the re-run resumes.
   if (counts.failed > 0) refuse(`upgrade: ${counts.failed} operation(s) failed while applying - the copy step did not run. Resolve and re-run.`, notes);
 
-  if (!dryRun) copyReport = copyEngineClass(source, root, skip, false);
-  // The copy lands upstream's router verbatim, so its quick-ref may advertise a flag this
-  // project no longer registers. The live flag set comes from the bodies on disk.
-  const routerReport = reconcileRouterQuickRef(index, dryRun);
-  const priorDispatch = JSON.stringify(index.skills?.dispatch ?? {});
-  const skills = registeredSkills(index);
-  if (skills) index.skills = skills;
-  const dispatchChanged = JSON.stringify(index.skills?.dispatch ?? {}) !== priorDispatch;
+  // The ops can rename an entry under customizations, so the list is read again here.
+  if (!dryRun) copyReport = copyEngineClass(source, root, customizedPaths(index), false);
 
   const oldVersion = index.engine.version || "(unset)";
   const newVersion = sourceIndex.engine?.version;
@@ -96,24 +87,12 @@ export function cmdUpgrade(index, options) {
   console.log(`upgrade${tag}: ${counts.applied} applied, ${counts.noop} no-op, ${counts.deferred} deferred, ${counts.unsupported} unsupported, ${counts.failed} failed`);
   console.log(`copy${tag}: ${copyReport.changed} changed, ${copyReport.identical} identical, ${copyReport.skipped.length} skipped, ${copyReport.removed.length} removed`);
   for (const n of notes) console.log(`  ${n}`);
+  if (copyReport.replaced.length > 0) console.log(`  REPLACE ${copyReport.replaced.join(", ")} (the ones before go to TEMP/engine-backup-pre-upgrade)`);
   for (const s of copyReport.skipped) console.log(`  SKIP ${s} (customizations[])`);
   if (copyReport.removed.length > 0) console.log(`  REMOVE ${copyReport.removed.join(", ")}`);
   if (copyReport.left.length > 0) console.log(`  LEFT ${copyReport.left.join(", ")} (not in 321_STD, so it's the project's to keep or delete)`);
   if (gateChanged) console.log(`  .gitignore${tag}: brought the public gate up to date`);
   if (versionNote) console.log(`  ${versionNote}`);
-  if (routerReport?.dropped.length > 0) console.log(`  router${tag}: pruned ${routerReport.dropped.length} stale quick-ref line(s) (${routerReport.dropped.join(", ")})`);
-  if (dispatchChanged) console.log(`  skills${tag}: dispatch rebuilt, ${Object.keys(index.skills.dispatch).length} registered`);
-
-  // An internal op name says nothing about the flag a user types, so a renamed skill is
-  // reported as the flag change it is, unless a later op took the new one away again.
-  const live = new Set(Object.values(index.skills?.dispatch ?? {}).map((d) => d.flag));
-  const renamed = missing.filter((op) => op.type === "skill_rename" && index.engine.operations_applied.includes(op.name))
-    .map((op) => [flagFromFilename(op.from).flag, op.flag_to || flagFromFilename(op.to).flag]).filter(([, to]) => live.has(to));
-  if (renamed.length > 0) {
-    console.log("");
-    console.log("Command flag changes from this upgrade:");
-    for (const [from, to] of renamed) console.log(`  ${from} -> ${to}`);
-  }
 
   if (!dryRun) {
     try { clearInstall(["engine"]); }

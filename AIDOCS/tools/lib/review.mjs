@@ -7,9 +7,8 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import { basename, dirname, join, resolve } from "node:path";
 
 import { gitExit, gitOutput } from "./git.mjs";
-import { ENGINE_CLASS, fromRoot, readJSON, repoRoot } from "./paths.mjs";
+import { engineClass, fromRoot, readJSON, repoRoot, SKILLS } from "./paths.mjs";
 import { loadState, saveState } from "./state.mjs";
-import { frontmatterField } from "./syncSkills.mjs";
 import { fileStamp, localTime } from "./text.mjs";
 
 // Files that belong to this PC.
@@ -59,7 +58,7 @@ function diff(root, base, rel, against, abs) {
 function openWindow(root, all) {
   if (all) return { at: 0, label: "everything that differs (--all)" };
   const s = loadState();
-  const stamps = [[s.updatesync?.last_synced_at, "the last -UpdateSync"], [s.updatereview?.last_sent_at, "the last send"]]
+  const stamps = [[s.updatesync?.last_synced_at, "the last sync"], [s.updatereview?.last_sent_at, "the last send"]]
     .map(([t, label]) => ({ at: Date.parse(t), label })).filter((w) => !Number.isNaN(w.at));
   if (stamps.length) return stamps.reduce((a, b) => (b.at > a.at ? b : a));
   const commit = syncCommit(root);
@@ -84,7 +83,7 @@ function engineFiles(root) {
     if (statSync(abs).isDirectory()) for (const n of readdirSync(abs)) visit(`${rel}/${n}`);
     else out.push(rel);
   };
-  for (const p of ENGINE_CLASS) visit(p);
+  for (const p of engineClass(root)) visit(p);
   return out;
 }
 
@@ -100,26 +99,20 @@ function shippedBefore(upstream, rel, abs) {
     .some((rev) => lf(gitOutput(upstream, ["show", `${rev}:${rel}`])) === body);
 }
 
-// What a project-only file is, from its frontmatter, without attaching its body.
-function describe(abs) {
-  const d = frontmatterField(readFileSync(abs, "utf8"), "description");
-  return d ? `Its description: ${d}` : "Read it in place.";
-}
-
 // One entry per changed file: its kind, the name --skip matches, the absolute path, and the
-// evidence, a diff against what upstream shipped or what the file says it's for.
+// evidence, a diff against what upstream shipped. A command of the project's own stays home. A script
+// or a rule in a shared folder may be meant for everyone, so it's named.
 function collect(index, root, upstream, win) {
   const items = [];
   const base = syncCommit(root);
   const fresh = (abs) => statSync(abs).mtimeMs > win.at;
   for (const rel of engineFiles(root)) {
     const abs = join(root, rel);
-    if (!fresh(abs) || shippedBefore(upstream, rel, abs)) continue;
+    if (!fresh(abs)) continue;
     const up = upstream ? join(upstream, rel) : null;
-    if ((up && !existsSync(up)) || (!up && !atBase(root, base, rel))) {
-      items.push({ kind: "project file", name: rel, abs, note: describe(abs) });
-      continue;
-    }
+    const own = up ? !existsSync(up) : !atBase(root, base, rel);
+    if ((own && rel.startsWith(`${SKILLS}/`)) || shippedBefore(upstream, rel, abs)) continue;
+    if (own) { items.push({ kind: "project file", name: rel, abs, note: "Read it in place." }); continue; }
     const d = diff(root, base, rel, up, abs);
     if (d) items.push({ kind: "edited upstream file", name: rel, abs, diff: d });
   }
@@ -182,8 +175,8 @@ function send(index, root, upstream, win, items, notes) {
   if (items.length === 0 && !notes) { console.log(`review: nothing to send ${since(win)}.`); return; }
   // A report quotes private project content and the upstream may publish, so the queue
   // must be gitignored there before anything lands in it.
-  if (gitExit(upstream, ["check-ignore", "-q", "REVIEW/probe.md"]) === 1) {
-    console.log(`review: REVIEW/ is not gitignored in ${upstream}, refusing to write private project content into a tracked path. Add /REVIEW/ to its .gitignore.`);
+  if (gitExit(upstream, ["check-ignore", "-q", "REVIEW/probe.md"]) !== 0) {
+    console.log(`review: git doesn't ignore REVIEW/ in ${upstream}, so nothing private is written there. Add /REVIEW/ to its .gitignore.`);
     process.exit(3);
   }
   const dir = join(upstream, "REVIEW");

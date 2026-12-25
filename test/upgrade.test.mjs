@@ -35,16 +35,16 @@ test("an upgrade keeps the project's record, its other files and what a link lea
 test("an upgrade changes nothing when it can't do all of it", async () => {
   const p = await project("UpProj");
   await fetched(p);
-  p.write("AIDOCS/tools/lib/route.mjs", `// ours\n${p.read("AIDOCS/tools/lib/route.mjs")}`);
-  p.registry((index) => { index.customizations = ["AIDOCS/tools/lib/route.mjs"]; });
+  p.write("AIDOCS/tools/lib/scan.mjs", `// ours\n${p.read("AIDOCS/tools/lib/scan.mjs")}`);
+  p.registry((index) => { index.customizations = ["AIDOCS/tools/lib/scan.mjs"]; });
   assert.match(await upgrade(p, 20), /a script can't be kept back/);
   p.registry((index) => { index.customizations = []; });
-  p.write("AIDOCS/SKILL/SKILL_UPDATE.md", "ours");
+  p.write(".claude/skills/321-Update/SKILL.md", "ours");
   const outside = join(p.root, "..", "elsewhere");
-  renameSync(p.at("AIDOCS/SKILL"), outside);
-  symlinkSync(outside, p.at("AIDOCS/SKILL"), "junction");
-  assert.match(await upgrade(p, 20), /AIDOCS\/SKILL leads out of the project through a link/);
-  assert.equal(readFileSync(join(outside, "SKILL_UPDATE.md"), "utf8"), "ours");
+  renameSync(p.at(".claude/skills"), outside);
+  symlinkSync(outside, p.at(".claude/skills"), "junction");
+  assert.match(await upgrade(p, 20), /\.claude\/skills\/321\S* leads out of the project through a link/);
+  assert.equal(readFileSync(join(outside, "321-Update/SKILL.md"), "utf8"), "ours");
   assert.ok(!existsSync(p.at("TEMP/engine-backup-pre-upgrade")), "stopped before the first write");
 });
 

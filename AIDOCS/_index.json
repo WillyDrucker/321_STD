@@ -10,8 +10,7 @@
     "env": "./AIDOCS/ENV",
     "temp": "./TEMP",
     "changelog": "./CHANGELOG.md",
-    "skills_router": "./.claude/skills/321/SKILL.md",
-    "skills_bodies": "./AIDOCS/SKILL"
+    "commands": "./.claude/skills"
   },
   "files": {
     "updatememory.memory": "./AIDOCS/PROJECTNAME_MEMORY.md",
@@ -45,45 +44,10 @@
     "backlog_issue": null
   },
   "engine": {
-    "version": "0.2.0",
+    "version": "0.3.0",
     "upstream": "",
     "operations_applied": []
   },
   "customizations": [],
-  "graduated": false,
-  "skills": {
-    "router": "/321",
-    "dispatch": {
-      "autopush": {
-        "flag": "-AutoPush",
-        "body": "./AIDOCS/SKILL/SKILL_AUTO-PUSH.md",
-        "description": "Commit and push the finished work, follow the project's release steps, and show that it's live."
-      },
-      "devaudit": {
-        "flag": "-DevAudit",
-        "body": "./AIDOCS/SKILL/SKILL_DEV-AUDIT.md",
-        "description": "Find what's really wrong with the code and the docs, and report it worst first. -FULL covers everything and fixes the clear findings."
-      },
-      "startwatcher": {
-        "flag": "-StartWatcher",
-        "body": "./AIDOCS/SKILL/SKILL_START-WATCHER.md",
-        "description": "Keep talking with the user on their code page while they're away from the PC. -INSTALL puts the project on the page. /321 -StopWatcher ends it."
-      },
-      "stopwatcher": {
-        "flag": "-StopWatcher",
-        "body": "./AIDOCS/SKILL/SKILL_STOP-WATCHER.md",
-        "description": "Stop watching the code page and leave it as it is. -DELETE also takes the answer down, -UNREGISTER takes the project off the page."
-      },
-      "updatesync": {
-        "flag": "-UpdateSync",
-        "body": "./AIDOCS/SKILL/SKILL_UPDATE-SYNC.md",
-        "description": "Bring this project's copy of 321_STD up to date. The project's own notes, rules and commands stay as they are."
-      },
-      "update": {
-        "flag": "-Update",
-        "body": "./AIDOCS/SKILL/SKILL_UPDATE.md",
-        "description": "Bring the project's notes up to date, so a new session can take over without asking what happened. -FULL checks every section, not only what's new."
-      }
-    }
-  }
+  "graduated": false
 }

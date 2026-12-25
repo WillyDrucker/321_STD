@@ -1,31 +1,18 @@
 ---
-name: 321
-description: Runs a project's /321 commands, such as -Update, -AutoPush and -DevAudit. Finds the runbook for the flag and follows it.
+description: The earlier way to type a command. /321 -Update is /321-Update now.
+disable-model-invocation: true
 ---
 
 # /321
 
-**Purpose:** Turn `/321 -<Flag>` into the runbook it names, and follow it.
+**Purpose:** Keep the earlier way of typing a command working.
 
-## How to invoke
+Every command has a name of its own now, the same one without the space: `/321 -Update` is `/321-Update`.
 
-```
-/321 -Update          bring the notes up to date (-FULL checks every section)
-/321 -AutoPush        update, check, commit, push and release
-/321 -DevAudit        find what's wrong with the code and the docs (-FULL also fixes)
-/321 -StartWatcher    talk with this session from the code page
-/321 -StopWatcher     stop that, and leave the page as it is
-/321 -UpdateSync      bring this project's copy of 321_STD up to date
-```
+1. If `.claude/skills/321-Update` isn't there, 321_STD's last update stopped halfway. Run `node AIDOCS/tools/engine.mjs fetch-engine`, then `node AIDOCS/tools/engine.mjs upgrade`.
+2. Find the folder in `.claude/skills` that fits what was typed, whatever its capitals and hyphens. Open the `SKILL.md` in it and follow that. Anything after the name, such as `-FULL`, goes with it.
+3. If nothing was typed, or nothing fits, list the commands in `.claude/skills` with a line on each, and stop.
 
-`/321 -Compact` compacts the session at once, with nothing to paste. The 321 plugin answers it, so it only reaches you where the plugin isn't loaded. Tell the user to type `/compact` instead.
+`-Compact` belongs to the 321 plugin and only gets here when that isn't loaded. Tell the user to type `/compact`.
 
-`/321` alone shows this list.
-
-## Steps
-
-1. Run `node AIDOCS/tools/engine.mjs route <flag>`. Capitals and hyphens don't matter. It prints the path of the runbook and of the project's files.
-2. Read that runbook and follow it. Anything after the flag, such as `-FULL`, is for the runbook.
-3. If the flag isn't known, show the flags `route` lists and stop.
-
-A project's own commands are files in `AIDOCS/SKILL` too, and `route` finds them the same way.
+Typed: $ARGUMENTS

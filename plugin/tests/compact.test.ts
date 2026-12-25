@@ -1,30 +1,37 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-test('/321 -Compact compacts by itself and passes the extra words on', async ($, on) => {
+// A command as the person types it.
+const typed = (command: string, args = '') => ({ command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } }) as const
+
+test('/321-Compact, and /321 -Compact as before, compact by themselves and pass the extra words on', async ($, on) => {
   const clock = mock.clock(on)
   const ran: string[][] = []
   on('command.run', (_$, e) => {
     ran.push([e.command, e.args])
     return { text: 'done' }
   })
-  const answer = await $.command.run({ command: '321', args: '-Compact keep the login work' })
-  expect(answer.text).toBe('Compacting this session.')
-  expect(ran).toEqual([])
-  await clock.advance(1)
-  expect(ran).toEqual([['compact', 'keep the login work']])
-  await $.command.run({ command: '321', args: '-compact' })
-  await clock.advance(1)
-  expect(ran[1]).toEqual(['compact', ''])
+  for (const [command, args, words] of [
+    ['321-Compact', 'keep the login work', 'keep the login work'],
+    ['321-Compact', '', ''],
+    ['321', '-Compact keep the login work', 'keep the login work'],
+    ['321', '-compact', ''],
+  ] as const) {
+    ran.length = 0
+    expect((await $.command.run(typed(command, args))).text).toBe('Compacting this session.')
+    expect(ran).toEqual([])
+    await clock.advance(1)
+    expect(ran).toEqual([['compact', words]])
+  }
 })
 
-test('every other /321 command goes on to its runbook', async ($, on) => {
+test('every other command typed the earlier way goes on to the project', async ($, on) => {
   const seen: string[] = []
   on('command.run', (_$, e) => {
     seen.push(`${e.command} ${e.args}`)
-    return { text: 'the runbook' }
+    return { text: 'the project' }
   })
   for (const args of ['', '-Update', '-Update -FULL', '-Compactor', '-Compact-Notes']) {
-    expect((await $.command.run({ command: '321', args })).text).toBe('the runbook')
+    expect((await $.command.run(typed('321', args))).text).toBe('the project')
   }
   expect(seen).toEqual(['321 ', '321 -Update', '321 -Update -FULL', '321 -Compactor', '321 -Compact-Notes'])
 })

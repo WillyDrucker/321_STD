@@ -1,7 +1,7 @@
 {
   "name": "321-std",
   "private": true,
-  "description": "The 321 standard: the engine, the runbooks and the shared rules a project installs and keeps in sync. The engine version lives in AIDOCS/_index.json.",
+  "description": "The 321 standard: the engine, the commands and the shared rules a project installs and keeps in sync. The engine version lives in AIDOCS/_index.json.",
   "type": "module",
   "engines": {
     "node": ">=22"

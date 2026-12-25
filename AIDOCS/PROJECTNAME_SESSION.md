@@ -4,7 +4,7 @@
 
 ## Current State
 
-(no state recorded yet - `/321 -Update` writes it)
+(no state recorded yet - `/321-Update` writes it)
 
 ---
 

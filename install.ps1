@@ -103,9 +103,6 @@ if ($cloneTmp) { Remove-Item -Recurse -Force $cloneTmp }
 Push-Location $Target
 $failed = $null
 try {
-  Write-Host ""; Write-Host "Registering skills..."
-  & node "AIDOCS/tools/engine.mjs" sync-skills
-  if ($LASTEXITCODE -ne 0) { throw "sync-skills failed" }
   Write-Host ""; Write-Host "Health check..."
   & node "AIDOCS/tools/engine.mjs" doctor
   if ($LASTEXITCODE -ne 0) {

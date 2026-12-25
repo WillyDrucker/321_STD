@@ -2,7 +2,7 @@
 // project, the skeleton init copies from. The active root is the project the commands act on:
 // SOURCE_ROOT by default, since a steady project runs its own engine, or --root's target.
 
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,24 +24,26 @@ export function installEngineDir() { return join(activeRoot, "INSTALL", "engine"
 // folder, so a sync brings it up to date and never adds it.
 export const RULES = ".claude/rules/321_STD";
 
-// The router body.
-export const ROUTER = ".claude/skills/321/SKILL.md";
+// Where Claude Code finds commands, one folder each. 321_STD's are here beside a project's own.
+export const SKILLS = ".claude/skills";
 
-// The engine-class paths: what an upgrade refreshes from upstream, what the snapshot covers, and
-// what the drift check watches. A project's own runbook survives there. The scripts and the rules
-// folder become a copy of upstream's.
-export const ENGINE_CLASS = [
-  "AIDOCS/tools",
-  "AIDOCS/SKILL",
-  RULES,
-  ROUTER,
-];
+// The engine-class paths in a folder: what an upgrade refreshes from upstream, what the snapshot
+// covers and what the drift check watches. The scripts and the rules folder become a copy of
+// upstream's. A project's own 321 commands stay as they are, and other skills aren't looked at.
+export function engineClass(root) {
+  const skills = existsSync(join(root, SKILLS)) ? readdirSync(join(root, SKILLS)) : [];
+  return ["AIDOCS/tools", RULES, ...skills.filter((name) => /^321(?:-|$)/.test(name)).map((name) => `${SKILLS}/${name}`)];
+}
 
 // A registry-relative value ("./AIDOCS/x") as an absolute path under the active root.
 export function fromRoot(rel) { return join(activeRoot, rel.replace(/^\.\//, "")); }
 
 // A regular file, never a folder, so a registry entry that points at a folder is not read.
 export function isFile(p) { try { return statSync(p).isFile(); } catch { return false; } }
+
+// Deletes a folder, there or not. Windows refuses while a virus scanner has one of its files open, so
+// this tries again for a few seconds.
+export function removeFolder(p) { rmSync(p, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
 
 // A file's text, or null when it is not a regular file (git publishes a link as its target
 // path, never what it points at), runs past maxBytes, or reads as binary.
@@ -116,9 +118,11 @@ export function claudeProjectDir(root) {
   return join(home(), ".claude", "projects", key);
 }
 
-// customizations[] as root-relative paths. The entries are hand-written, so "./x", "x", and a
-// backslashed path name one file, and a prefixed entry would otherwise protect nothing.
+// A path someone wrote by hand, where "./x", "x" and a backslashed one name the same file.
+export const rootRelative = (path) => path.replace(/\\/g, "/").replace(/^\.\//, "");
+
+// customizations[] as root-relative paths, since a prefixed entry would otherwise protect nothing.
 export function customizedPaths(index) {
   const entries = Array.isArray(index.customizations) ? index.customizations : [];
-  return new Set(entries.filter((p) => typeof p === "string").map((p) => p.replace(/\\/g, "/").replace(/^\.\//, "")));
+  return new Set(entries.filter((p) => typeof p === "string").map(rootRelative));
 }

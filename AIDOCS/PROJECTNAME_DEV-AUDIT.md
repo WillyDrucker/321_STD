@@ -1,6 +1,6 @@
 # PROJECTNAME - Dev Audit
 
-**Purpose:** What this project holds itself to. `/321 -DevAudit` checks it, so correct it as soon as a promise or a check changes.
+**Purpose:** What this project holds itself to. `/321-DevAudit` checks it, so correct it as soon as a promise or a check changes.
 
 ## Contracts
 

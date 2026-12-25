@@ -40,7 +40,7 @@ async function from01(name, options) {
 
 test("a project from before 0.2 gets the new rules and loses the old ones, and keeps every note of its own", async () => {
   const p = await from01("Crossing");
-  assert.match(await run(p, "doctor"), /the rules from before 0\.2 are still in place\. Run \/321 -UpdateSync once more/);
+  assert.match(await run(p, "doctor"), /only half done, with the old rules or runbooks still in place\. Run `node AIDOCS\/tools\/engine\.mjs fetch-engine`/);
   const before = [p.read("AIDOCS/_index.json"), readdirSync(p.claude).length];
   const dry = await sync(p, undefined, "--dry-run");
   assert.match(dry, new RegExp(`took the old rules out of AIDOCS/automemory \\(${OLD.length}\\) and Claude's memory \\(${OLD.length}\\)`));

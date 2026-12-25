@@ -1,6 +1,6 @@
 # 12-upgrade-flow.sh - the upgrade around its operations: INSTALL/ cleanup, the upstream init
-# records and fetch-engine defaults to, the rename summary, the dispatch and router quick-ref it
-# rebuilds, graduate, the pre-upgrade snapshot, and the retired scripts it removes.
+# records and fetch-engine defaults to, graduate, the pre-upgrade snapshot, the new commands it lays
+# and the retired scripts it removes.
 
 echo "=== T46: upgrade cleans up INSTALL/engine after success, and removes INSTALL/ once it is empty ==="
 CL="$BASE/cleanup"
@@ -80,41 +80,6 @@ mk_src "$JNSRC" --real-manifest
 node "$JNENG" fetch-engine --from "$JNSRC" >/dev/null 2>&1
 node "$JNENG" compare 2>&1 | grep -q "up to date - no operations pending" && pass "compare on a fresh project at the source version reads current, nothing pending" || fail "compare reported pending ops on a fresh current project"
 
-echo "=== T57: upgrade prints command flag renames from skill_rename ops applied this run ==="
-RN57="$BASE/renamesummary"
-RNENG_57="$(mk_proj "$RN57" RnSummary)"
-RNSRC_57="$BASE/renamesummary-src"
-mk_src "$RNSRC_57"
-# Manifest with a single skill_rename. Pre-place the "from" body so the op actually applies.
-cp "$REAL/AIDOCS/SKILL/SKILL_DEV-AUDIT.md" "$RN57/AIDOCS/SKILL/SKILL_AUDIT-DEV.md"
-cat > "$RNSRC_57/AIDOCS/MANIFEST.json" <<'EOF'
-{
-  "operations": [
-    { "name": "rename_skill_test", "type": "skill_rename", "from": "SKILL_AUDIT-DEV.md", "to": "SKILL_DEV-AUDIT.md", "flag_to": "-DevAudit" }
-  ]
-}
-EOF
-node "$RNENG_57" fetch-engine --from "$RNSRC_57" >/dev/null 2>&1
-RNOUT_57="$(node "$RNENG_57" upgrade 2>&1)"
-echo "$RNOUT_57" | grep -q "Command flag changes from this upgrade" && pass "upgrade prints command flag changes header" || fail "upgrade did not print rename summary"
-echo "$RNOUT_57" | grep -q -- "-AuditDev -> -DevAudit" && pass "upgrade maps old flag to new flag in rename summary" || fail "rename summary did not include the flag mapping"
-
-echo "=== T58: upgrade reconciles the router quick-ref against the dispatch ==="
-RQ="$BASE/routerquickref"
-RQENG="$(mk_proj "$RQ" RqProj)"
-RQSRC="$BASE/routerquickrefsrc"
-mk_src "$RQSRC" --empty-manifest
-# Upstream's router carries a change of its own and a line whose runbook is not there, so the
-# copy lands and the prune has work.
-printf '\nAn upstream router note.\n' >> "$RQSRC/.claude/skills/321/SKILL.md"
-sed -i 's|^/321 -UpdateSync|/321 -Gone            a command with no runbook\n&|' "$RQSRC/.claude/skills/321/SKILL.md"
-node "$RQENG" fetch-engine --from "$RQSRC" >/dev/null 2>&1
-RQOUT="$(node "$RQENG" upgrade 2>&1)"
-grep -q "^/321 -Gone" "$RQ/.claude/skills/321/SKILL.md" && fail "the router still lists a command with no runbook" || pass "the router lost the line whose runbook is not there"
-grep -q "^/321 -UpdateSync" "$RQ/.claude/skills/321/SKILL.md" && pass "the lines beside it stay" || fail "the prune took a live line with it"
-echo "$RQOUT" | grep -q "pruned 1 stale quick-ref line" && pass "upgrade reports the quick-ref pruning" || fail "upgrade did not report router prune"
-grep -q "An upstream router note" "$RQ/.claude/skills/321/SKILL.md" && pass "upstream's router change landed under the prune" || fail "the router change did not land"
-
 echo "=== T59: upgrade snapshots the prior engine to TEMP/ before it writes ==="
 SS="$BASE/snapshot"
 SSENG="$(mk_proj "$SS" SsProj)"
@@ -124,7 +89,7 @@ node "$SSENG" fetch-engine --from "$SSSRC" >/dev/null 2>&1
 node "$SSENG" upgrade >/dev/null 2>&1
 [ -d "$SS/TEMP/engine-backup-pre-upgrade" ] && pass "upgrade wrote pre-upgrade engine snapshot to TEMP/" || fail "no engine snapshot written"
 [ -f "$SS/TEMP/engine-backup-pre-upgrade/AIDOCS/tools/engine.mjs" ] && pass "snapshot contains AIDOCS/tools/engine.mjs" || fail "snapshot missing tools/engine.mjs"
-[ -f "$SS/TEMP/engine-backup-pre-upgrade/.claude/skills/321/SKILL.md" ] && pass "snapshot contains the router body" || fail "snapshot missing router body"
+[ -f "$SS/TEMP/engine-backup-pre-upgrade/.claude/skills/321-Update/SKILL.md" ] && pass "snapshot contains the commands" || fail "snapshot is missing the commands"
 # Dry-run must NOT snapshot
 rm -rf "$SS/TEMP/engine-backup-pre-upgrade"
 node "$SSENG" fetch-engine --from "$SSSRC" >/dev/null 2>&1
@@ -138,52 +103,24 @@ SOENG="$(mk_proj "$SO" SoProj)"
 SOSRC="$BASE/snapordersrc"
 mk_src "$SOSRC"
 # Lay a sentinel that the manifest will file_delete; capture its content for the snapshot check
-echo "sentinel-content-to-preserve-in-snapshot" > "$SO/AIDOCS/SKILL/SKILL_SENTINEL.md"
-printf '{ "operations": [ { "name": "delete_sentinel", "type": "file_delete", "file": "AIDOCS/SKILL/SKILL_SENTINEL.md" } ] }\n' > "$SOSRC/AIDOCS/MANIFEST.json"
+echo "sentinel-content-to-preserve-in-snapshot" > "$SO/AIDOCS/tools/SENTINEL.md"
+printf '{ "operations": [ { "name": "delete_sentinel", "type": "file_delete", "file": "AIDOCS/tools/SENTINEL.md" } ] }\n' > "$SOSRC/AIDOCS/MANIFEST.json"
 node "$SOENG" fetch-engine --from "$SOSRC" >/dev/null 2>&1
 node "$SOENG" upgrade >/dev/null 2>&1
 # Live tree: sentinel deleted by the handler
-[ ! -f "$SO/AIDOCS/SKILL/SKILL_SENTINEL.md" ] && pass "file_delete handler removed the live sentinel" || fail "file_delete handler did not remove live sentinel"
+[ ! -f "$SO/AIDOCS/tools/SENTINEL.md" ] && pass "file_delete handler removed the live sentinel" || fail "file_delete handler did not remove live sentinel"
 # Snapshot: sentinel preserved because the snapshot ran before the handler
-[ -f "$SO/TEMP/engine-backup-pre-upgrade/AIDOCS/SKILL/SKILL_SENTINEL.md" ] && pass "pre-upgrade snapshot preserves the file the handler later deleted" || fail "snapshot ran AFTER handler - rollback target is incomplete"
-
-echo "=== T62: upgrade preserves a brand-new upstream flag line in the router quick-ref ==="
-# Source carries a new SKILL_FOOBAR.md plus a router line for it; project's stale dispatch
-# does not know it yet. The reconciler must derive flags from the copied skill bodies on
-# disk, NOT from the registry, so the new line survives.
-NFLAG="$BASE/newflag"
-NFENG_62="$(mk_proj "$NFLAG" NfProj)"
-NFSRC_62="$BASE/newflagsrc"
-mk_src "$NFSRC_62" --no-router --empty-manifest
-# Lay a new upstream skill body. SKILL_FOO-BAR.md derives flag -FooBar via the hyphen-split rule.
-printf -- '---\nname: foobar\ndescription: test skill for T62\n---\n\n# /321 -FooBar\n' > "$NFSRC_62/AIDOCS/SKILL/SKILL_FOO-BAR.md"
-# Lay a router whose quick-ref has the new line
-cat > "$NFSRC_62/.claude/skills/321/SKILL.md" <<'EOF'
-# /321
-
-## How to invoke
-
-```
-/321 -Update           the daily driver
-/321 -FooBar           a brand new upstream flag
-```
-
-EOF
-node "$NFENG_62" fetch-engine --from "$NFSRC_62" >/dev/null 2>&1
-node "$NFENG_62" upgrade >/dev/null 2>&1
-# The reconciler must keep the new line because SKILL_FOOBAR.md is on disk after the copy
-grep -q "^/321 -FooBar" "$NFLAG/.claude/skills/321/SKILL.md" && pass "router quick-ref kept the new -FooBar line (reconciler derived from on-disk bodies, not stale registry)" || fail "router pruned the new upstream -FooBar line (reconciler still reading stale dispatch)"
+[ -f "$SO/TEMP/engine-backup-pre-upgrade/AIDOCS/tools/SENTINEL.md" ] && pass "pre-upgrade snapshot preserves the file the handler later deleted" || fail "snapshot ran AFTER handler - rollback target is incomplete"
 
 echo "=== T63: graduate marks the project and leaves its commands and notes alone ==="
 GR="$BASE/graduate"
 GRENG="$(mk_proj "$GR" GrProj)"
-printf -- '---\nname: extra\ndescription: A project skill laid before graduation.\n---\n\n# Extra\n\n**Purpose:** test.\n' > "$GR/AIDOCS/SKILL/SKILL_EXTRA.md"
-node "$GRENG" sync-skills >/dev/null 2>&1
-GRBEFORE="$(reg_get "$GR" skills.dispatch)"
+mkdir -p "$GR/.claude/skills/321-Own"; printf -- '---\ndescription: The project'"'"'s own.\n---\n\n# Own\n' > "$GR/.claude/skills/321-Own/SKILL.md"
+GRBEFORE="$(ls -R "$GR/.claude")"
 cp "$GR/AIDOCS/GrProj_SESSION.md" "$BASE/graduate-session.md"
 node "$GRENG" graduate >/dev/null 2>&1
 [ "$(reg_get "$GR" graduated)" = "true" ] && pass "graduate marks the project" || fail "graduate left the project unmarked"
-[ "$(reg_get "$GR" skills.dispatch)" = "$GRBEFORE" ] && [ -f "$GR/AIDOCS/SKILL/SKILL_EXTRA.md" ] && pass "every command is still registered, the project's own among them" || fail "graduate changed the commands"
+[ "$(ls -R "$GR/.claude")" = "$GRBEFORE" ] && pass "the commands and the rules are untouched, the project's own among them" || fail "graduate changed the commands"
 cmp -s "$BASE/graduate-session.md" "$GR/AIDOCS/GrProj_SESSION.md" && pass "the notes are untouched" || fail "graduate changed SESSION"
 
 echo "=== T139: a local fetch carries only what an engine command reads, never the user's docs, the MCP config or the review queue ==="
@@ -199,44 +136,25 @@ node "$FXENG" fetch-engine --from "$FXSRC" >/dev/null 2>&1; FXE=$?
 [ ! -e "$FX/INSTALL/engine/.mcp.json" ] && pass "the MCP config stays behind" || fail "the machine-local MCP config travelled into INSTALL/engine"
 [ ! -e "$FX/INSTALL/engine/REVIEW" ] && pass "the review queue stays behind" || fail "other projects' review reports travelled into INSTALL/engine"
 
-echo "=== T171: an upgrade that ships a new skill body registers it, with no sync-skills after ==="
-NB="$BASE/newbody"
-NBENG="$(mk_proj "$NB" NewBody)"
-NBSRC="$BASE/newbody-src"
-mk_src "$NBSRC" --version 9.9.9 --empty-manifest >/dev/null 2>&1
-printf -- '---\nname: extra\ndescription: A skill upstream just shipped.\n---\n\n# Extra\n\n**Purpose:** test.\n' > "$NBSRC/AIDOCS/SKILL/SKILL_EXTRA.md"
-mkdir -p "$NB/INSTALL"; cp -r "$NBSRC" "$NB/INSTALL/engine"
-NBOUT="$(node "$NBENG" upgrade 2>&1)"
-echo "$NBOUT" | grep -q "skills: dispatch rebuilt" && pass "the upgrade reports the rebuilt dispatch" || fail "no dispatch rebuild in the report (output: $NBOUT)"
-[ "$(reg_get "$NB" skills.dispatch.extra.description)" = "A skill upstream just shipped." ] && pass "the new body is registered with its description" || fail "the new body is not in the dispatch"
-node "$NBENG" route -Extra >/dev/null 2>&1 && pass "route resolves the new flag at once" || fail "route does not resolve the new flag"
-node "$NBENG" doctor 2>&1 | grep -q "is not registered" && fail "doctor reports an unregistered body after the upgrade" || pass "doctor reads the dispatch in step"
-
-echo "=== T187: a same-source upgrade counts a router that differs only by pruned lines as unchanged ==="
-PH="$BASE/phantomCount"
-PHENG="$(mk_proj "$PH" PhantomCount)"
-mk_src "$BASE/phantomCount-src" --empty-manifest >/dev/null 2>&1
-sed -i 's|^/321 -UpdateSync|/321 -Gone            a command with no runbook\n&|' "$BASE/phantomCount-src/.claude/skills/321/SKILL.md"
-node "$PHENG" fetch-engine --from "$BASE/phantomCount-src" >/dev/null 2>&1
-PHOUT="$(node "$PHENG" upgrade 2>&1)"
-echo "$PHOUT" | grep -q "^copy: 0 changed" && pass "a same-source upgrade reads 0 changed" || fail "the copy counted phantom changes (output: $PHOUT)"
-grep -q "^/321 -Gone" "$PH/.claude/skills/321/SKILL.md" && fail "the router took the stale line" || pass "the router stays pruned"
-
-echo "=== T178: an upgrade removes the scripts upstream dropped, and nothing of the project's ==="
+echo "=== T178: an upgrade lays a command upstream just shipped and removes the scripts it dropped, and leaves what's the project's ==="
 RT="$BASE/retired"
 RTENG="$(mk_proj "$RT" Retired)"
 mkdir -p "$RT/AIDOCS/tools/old"
 printf 'export const dead = 1;\n' > "$RT/AIDOCS/tools/lib/deadModule.mjs"
 printf 'export const older = 1;\n' > "$RT/AIDOCS/tools/old/older.mjs"
 printf '{"updatesession":{"runs":3}}\n' > "$RT/AIDOCS/tools/state.json"
-printf -- '---\nname: own\ndescription: The project'"'"'s own.\n---\n\n# Own\n\n**Purpose:** t.\n' > "$RT/AIDOCS/SKILL/SKILL_OWN.md"
+mkdir -p "$RT/.claude/skills/321-Own"; printf -- '---\ndescription: The project'"'"'s own.\n---\n\n# Own\n' > "$RT/.claude/skills/321-Own/SKILL.md"
 printf '# A rule of our own\n' > "$RT/.claude/rules/OUR-RULE.md"
+mkdir -p "$RT/.claude/skills/deploy"; printf 'A skill from elsewhere.\n' > "$RT/.claude/skills/deploy/SKILL.md"
 mk_src "$BASE/retired-src" --version 9.9.9 --empty-manifest >/dev/null 2>&1
+mkdir -p "$BASE/retired-src/.claude/skills/321-New"; printf -- '---\ndescription: Just shipped.\n---\n\n# New\n' > "$BASE/retired-src/.claude/skills/321-New/SKILL.md"
 node "$RTENG" fetch-engine --from "$BASE/retired-src" >/dev/null 2>&1
 RTDRY="$(node "$RTENG" upgrade --dry-run 2>&1)"
 echo "$RTDRY" | grep -q "2 removed" && [ -f "$RT/AIDOCS/tools/lib/deadModule.mjs" ] && pass "a dry run counts them and removes none" || fail "the dry run is wrong (output: $RTDRY)"
 RTOUT="$(node "$RTENG" upgrade 2>&1)"
 echo "$RTOUT" | grep -q "REMOVE .*deadModule.mjs" && [ ! -e "$RT/AIDOCS/tools/lib/deadModule.mjs" ] && [ ! -e "$RT/AIDOCS/tools/old" ] && pass "a retired script and an emptied folder go, by name" || fail "a retired script stayed (output: $RTOUT)"
 grep -q '"runs": 3' "$RT/AIDOCS/tools/state.json" && pass "the record of updates stays" || fail "the upgrade took the record of updates"
-[ -f "$RT/AIDOCS/SKILL/SKILL_OWN.md" ] && [ -f "$RT/.claude/rules/OUR-RULE.md" ] && pass "the project's own runbook and rule stay" || fail "the upgrade took something of the project's"
+[ -f "$RT/.claude/skills/321-Own/SKILL.md" ] && [ -f "$RT/.claude/rules/OUR-RULE.md" ] && pass "the project's own command and rule stay" || fail "the upgrade took something of the project's"
+[ -f "$RT/.claude/skills/321-New/SKILL.md" ] && node "$RTENG" doctor 2>&1 | grep -q "everything is in order" && pass "the new command is there, with nothing left to register" || fail "the new command is missing, or doctor wants something"
 [ -f "$RT/TEMP/engine-backup-pre-upgrade/AIDOCS/tools/lib/deadModule.mjs" ] && pass "the backup still holds what went" || fail "a removed script is in no backup"
+[ -f "$RT/.claude/skills/deploy/SKILL.md" ] && [ ! -e "$RT/TEMP/engine-backup-pre-upgrade/.claude/skills/deploy" ] && pass "a skill from elsewhere is left out of all of it" || fail "the upgrade took a skill that isn't 321's along"

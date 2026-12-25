@@ -1,14 +1,10 @@
 // engineDrift.mjs - names a committed-vs-working engine.version mismatch, usually an applied but
-// uncommitted -UpdateSync, before -AutoPush folds the bumped files into an unrelated commit.
+// uncommitted /321-UpdateSync, before /321-AutoPush folds the bumped files into an unrelated commit.
 // Information only: it never acts or changes an exit code, and every uncertain case (no
 // repository, no HEAD, an untracked registry) stays silent.
 
 import { gitRead } from "./git.mjs";
-import { ENGINE_CLASS, repoRoot } from "./paths.mjs";
-
-// The paths whose uncommitted count rides along: the engine-class set and the registry, where
-// engine.version lives.
-const WATCHED_PATHS = [...ENGINE_CLASS, "AIDOCS/_index.json"];
+import { engineClass, repoRoot } from "./paths.mjs";
 
 // HEAD's engine.version, or null. "HEAD:./path" resolves against root, so a project nested in a
 // larger repository reads its own registry.
@@ -20,10 +16,11 @@ function committedEngineVersion(root) {
   }
 }
 
-// Uncommitted engine-class files, or 0 when git cannot say, so the note still prints.
+// Uncommitted engine-class files, the registry with engine.version among them, or 0 when git cannot
+// say, so the note still prints.
 function dirtyEngineFileCount(root) {
   try {
-    const out = gitRead(root, ["status", "--porcelain", "--", ...WATCHED_PATHS]).trim();
+    const out = gitRead(root, ["status", "--porcelain", "--", ...engineClass(root), "AIDOCS/_index.json"]).trim();
     return out ? out.split("\n").length : 0;
   } catch {
     return 0;
@@ -40,5 +37,5 @@ export function engineDriftNote(index) {
   if (head === null || head === tree) return null;
   const dirty = dirtyEngineFileCount(root);
   const pending = dirty > 0 ? `, ${dirty} engine file(s) uncommitted` : "";
-  return `engine version mismatch: HEAD ${head}, tree ${tree}${pending}. Commit or revert the engine change on its own before -AutoPush folds it into an unrelated commit.`;
+  return `engine version mismatch: HEAD ${head}, tree ${tree}${pending}. Commit or revert the engine change on its own before /321-AutoPush folds it into an unrelated commit.`;
 }

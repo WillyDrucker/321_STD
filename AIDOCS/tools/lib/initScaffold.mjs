@@ -11,7 +11,7 @@ import { findSectionBounds } from "./markdown.mjs";
 import { readJSON, SOURCE_ROOT } from "./paths.mjs";
 
 const VERBATIM_ROOT = ["CLAUDE.md"];
-const SUBSTITUTED_ROOT = ["AGENTS.md", "CHANGELOG.md"];
+const SUBSTITUTED_ROOT = ["AGENTS.md"];
 
 // The source registry with the resolved privacy mode and upstream in place of the template's own. A
 // fresh scaffold already embodies every manifest op, so its journal starts full and the first
