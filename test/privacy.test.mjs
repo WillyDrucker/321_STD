@@ -16,7 +16,7 @@ test("a private project keeps its notes and rules in git, and scratch, keys and 
   const ignored = (rel) => { try { p.git("check-ignore", "-q", "--no-index", rel); return true; } catch { return false; } };
   for (const rel of ["AIDOCS/Private_SESSION.md", `${RULES}/CODE.md`, "AIDOCS/ENV/Private_ENV_DEV.md", "WDDOCS/DESIGN.md"]) assert.ok(!ignored(rel), rel);
   for (const rel of ["TEMP/x.txt", "AIDOCS/ENV/Private_ENV_CODE.md", "AIDOCS/ENV/site.key", "AIDOCS/tools/state.json", "WDDOCS/RELEASES/x.md", "WDDOCS/SESSION_HANDOFF.md", ".env", ".mcp.json"]) assert.ok(ignored(rel), rel);
-  assert.match(await done(p.engine("privacy")), /^privacy: private\. Git tracks the notes, the rules and WDDOCS\.\n$/);
+  assert.match(await done(p.setup("--private")), /^321_STD: Private is private already\. Git can take the notes, the rules and WDDOCS\. /);
 });
 
 test("a public project keeps the notes, the rules and the documents off git, and doctor finds one that got in", async () => {
@@ -43,21 +43,34 @@ test("a public project keeps the notes, the rules and the documents off git, and
   assert.equal(await tracked(), gated.length - 1, "and the next one takes it out again");
 });
 
-test("privacy --set flips the gate, takes what's private now out of git, and keeps the project's own lines", async () => {
+test("--public takes what's private now out of git, --private opens it again, and the project's own lines stay", async () => {
   const p = await project("Flips", { git: true });
   p.write(".gitignore", `${p.read(".gitignore")}\nours/\n`);
-  const before = p.read(".gitignore");
   p.write(".claude/rules/OURS.md", "# Ours\n");
   p.commit();
-  const out = await done(p.engine("privacy", "--set", "public"));
-  assert.match(out, /^privacy: set to public\. [^\n]*\n {2}git no longer tracks the project's own rules \(\.claude\/rules\/OURS\.md\)/);
+  const [before, all] = [p.read(".gitignore"), p.all()];
+  assert.match(await done(p.setup("--public", "--dry-run")), /^321_STD: Flips would be public\. A dry run, so nothing changed\n321_STD: Flips is up to date, at \S+\n$/);
+  assert.deepEqual(p.all(), all);
+  const out = await done(p.setup("--public"));
+  assert.match(out, /^321_STD: Flips is public now\. [^\n]*\n {2}earlier commits still have them, [^\n]*\n {2}git no longer tracks the project's own rules \(\.claude\/rules\/OURS\.md\)[^\n]*\n321_STD: Flips is up to date, [^\n]*\ndoctor: everything is in order\.\n$/);
   assert.equal(p.git("ls-files", ".claude/rules", "AIDOCS/*.md"), "");
   assert.ok(p.has(".claude/rules/OURS.md") && p.read(".gitignore").startsWith(before.trimEnd()));
   assert.equal(p.index().privacy, "public");
-  assert.equal(await done(p.engine("doctor")), ORDER);
-  await done(p.engine("privacy", "--set", "private"));
+  p.git("add", "-f", ".claude/rules/OURS.md");
+  assert.match(await done(p.setup("--public")), /^321_STD: Flips is public already\. /);
+  assert.match(p.git("ls-files", ".claude/rules"), /OURS/, "one that's meant for everyone stays in git");
+  assert.match(await done(p.setup("--private")), /^321_STD: Flips is private now\. /);
   assert.equal(p.read(".gitignore"), before);
-  assert.equal((await p.engine("privacy", "--set", "full")).code, 5);
+  assert.deepEqual(Object.keys(p.all()), Object.keys(all));
+});
+
+test("one run brings a project up to date and changes its setting", async () => {
+  const p = await project("Both");
+  const out = await done(p.from(newer((next) => next.write(`${RULES}/CODE.md`, "# New\n")), "--public"));
+  assert.match(out, /^321_STD: Both is public now\. [^\n]*\n321_STD: Both, \S+ -> 9\.9\.9\n {2}new or changed: CODE\.md\n[^\n]*\n?doctor: everything is in order\.\n$/);
+  const { privacy, engine } = p.index();
+  p.commit("the first one");
+  assert.deepEqual([privacy, engine.version, p.git("ls-files", ".claude/rules")], ["public", "9.9.9", ""]);
 });
 
 test("a change of setting that fails changes nothing, or leaves doctor to say how it goes on", async () => {
@@ -66,14 +79,29 @@ test("a change of setting that fails changes nothing, or leaves doctor to say ho
     const set = was === "public" ? "private" : "public";
     const [before, tracked] = [p.all(), p.git("ls-files")];
     chmodSync(p.at(REGISTRY), 0o444);
-    assert.equal((await p.engine("privacy", "--set", set)).code, 99);
+    assert.equal((await p.setup(`--${set}`)).code, 20);
     chmodSync(p.at(REGISTRY), 0o644);
     assert.deepEqual([p.all(), p.git("ls-files")], [before, tracked]);
     chmodSync(p.at(".gitignore"), 0o444);
-    assert.equal((await p.engine("privacy", "--set", set)).code, 99);
+    assert.equal((await p.setup(`--${set}`)).code, 20);
     chmodSync(p.at(".gitignore"), 0o644);
-    assert.match((await p.engine("doctor")).out, new RegExp(`privacy --set ${set}`));
+    assert.match((await p.engine("doctor")).out, new RegExp(`321_STD --${set}\``));
+    assert.match(await done(p.setup(`--${set}`)), new RegExp(` is ${set} now\\. [\\s\\S]*everything is in order`), "and running it again finishes it");
   }
+});
+
+test("when git won't let go of a note, the setting stays as it was", async () => {
+  const p = await project("Refused", { git: true });
+  // Staged, and changed again since, so the staged text is nowhere else.
+  p.write("IDEAS", `${p.read("IDEAS")}\n- One.\n`);
+  p.git("add", "AIDOCS");
+  p.write("IDEAS", `${p.read("IDEAS")}- Two.\n`);
+  const state = () => [p.all(), p.git("ls-files", "-s")];
+  const before = state();
+  const { code, out } = await p.setup("--public");
+  assert.equal(code, 20);
+  assert.match(out, /^321_STD: git won't stop tracking the notes, so nothing changed\. [\s\S]*Refused_IDEAS\.md/);
+  assert.deepEqual(state(), before);
 });
 
 test("doctor stops a public project without the gate, and only warns a private one that has it", async () => {
@@ -81,10 +109,12 @@ test("doctor stops a public project without the gate, and only warns a private o
   p.registry((index) => { index.privacy = "public"; });
   const open = await p.engine("doctor");
   assert.equal(open.code, 20);
-  assert.match(open.out, /error: \[Privacy gate\] the project is public, .* privacy --set public/);
-  await done(p.engine("privacy", "--set", "public"));
+  assert.match(open.out, /error: \[Privacy gate\] the project is public, .*321_STD --public`/);
+  await done(p.setup("--public"));
   p.registry((index) => { index.privacy = "private"; });
-  assert.match(await done(p.engine("doctor")), /warning: \[Privacy drift\] the project is private, .* privacy --set private/);
+  assert.match(await done(p.engine("doctor")), /warning: \[Privacy drift\] the project is private, .*321_STD --private`/);
+  await done(p.setup("--private"));
+  assert.equal(await done(p.engine("doctor")), ORDER);
   p.remove(".gitignore");
   assert.match((await p.engine("doctor")).out, /error: \[Privacy gate\] there's no \.gitignore/);
 });
@@ -95,7 +125,9 @@ test("an install adds the gate to a .gitignore that's there, and an update bring
   const whole = p.read(".gitignore");
   assert.match(whole, /^ours\/\r\n\r\n# Privacy gate \(public\) - BEGIN[^\n]*\r\n[\s\S]*# Privacy gate - END\r\n$/);
   assert.doesNotMatch(whole, /[^\r]\n/);
-  p.write(".gitignore", `before/\r\n${whole.replace("AIDOCS/*\r\n", "AIDOCS/*_SESSION.md\r\n")}after/\r\n`);
+  // The first line as 0.4.0 wrote it.
+  const older = whole.replace(/(# Privacy gate \(public\) - BEGIN)[^\r]*/, "$1. Managed by `engine.mjs privacy`. Do not edit between the markers.").replace("AIDOCS/*\r\n", "AIDOCS/*_SESSION.md\r\n");
+  p.write(".gitignore", `before/\r\n${older}after/\r\n`);
   assert.match(await done(p.setup("--dry-run")), /\.gitignore: the lines that keep the notes off git/);
   assert.match(p.read(".gitignore"), /_SESSION\.md/);
   await done(p.setup());
@@ -110,7 +142,7 @@ test("a gate that lost a marker, or has one twice, stops everything before a cha
   for (const broken of [whole.replace(END, "private-drafts/\n"), whole.replace(END, `private-drafts/\n${whole}`), `${whole}${END}`]) {
     p.write(".gitignore", broken);
     const before = p.all();
-    for (const running of [() => p.engine("privacy", "--set", "private"), () => p.engine("privacy", "--set", "public"), () => p.from(std)]) {
+    for (const running of [() => p.setup("--private"), () => p.setup("--public"), () => p.from(std)]) {
       const { code, out } = await running();
       assert.notEqual(code, 0);
       assert.match(out, /the public gate in \.gitignore needs its first line and its last line, "# Privacy gate - END", once each/);

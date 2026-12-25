@@ -10,22 +10,26 @@ import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { gitExit, idsIn, idsOnDisk } from "./AIDOCS/tools/lib/git.mjs";
-import { applyPrivacy, buildGitignore } from "./AIDOCS/tools/lib/gitignore.mjs";
 import { canonicalPath, inPlace, readJSON, REGISTRY, ROOT as SOURCE, RULES, saveIndex, sharedFolders, SKILLS, STATE, TOOLS } from "./AIDOCS/tools/lib/paths.mjs";
-import { refreshGate } from "./AIDOCS/tools/lib/privacy.mjs";
 import { changedHere } from "./AIDOCS/tools/lib/shared.mjs";
 import { fileStamp } from "./AIDOCS/tools/lib/text.mjs";
+import { applyPrivacy, buildGitignore } from "./setup/gitignore.mjs";
+import { refreshGate, setPrivacy } from "./setup/privacy.mjs";
 
 const USAGE = `npx --yes --allow-git=root github:WillyDrucker/321_STD [folder] [options]
 
 Puts 321_STD into a project's folder, the current one if none is named. A project that has it is
 brought up to date.
 
-  --name <NAME>  the project's name, if it isn't the folder's
   --public       the repository is public, so the notes and the rules stay off git
-  --no-rules     go without the shared rules
-  --dry-run      only say what would change`;
-const ONLY_NEW = ["name", "public", "no-rules"];
+  --private      it isn't, or not any more. A new project is private without this
+  --dry-run      only say what would change
+
+Only for a new project:
+
+  --name <NAME>  its name, if it isn't the folder's
+  --no-rules     go without the shared rules`;
+const ONLY_NEW = ["name", "no-rules"];
 
 const VERSION = readJSON(join(SOURCE, "package.json")).version;
 const SHIPPED = readdirSync(join(SOURCE, SKILLS)).sort();
@@ -106,8 +110,9 @@ function inShort(files) {
   return [...below(RULES), ...skills, ...(scripts > 0 ? [scripts === 1 ? "one script" : `${scripts} scripts`] : [])];
 }
 
-function update(root, dryRun) {
-  const index = readJSON(join(root, REGISTRY));
+// `privacy` is the setting that was asked for, if one was.
+function update(root, privacy, dryRun) {
+  let index = readJSON(join(root, REGISTRY));
   const old = index.engine?.version;
   if (!Array.isArray(index.engine?.skills)) stop(`${index.project_name} has a copy that's too old to update (${old}). Delete ${REGISTRY} and run this again with --name ${index.project_name}${index.privacy === "public" ? " --public" : ""}. That sets it up anew, and the notes and everything else of its own stay.`);
   // A name no shared skill ever had would point the update at something of the project's own.
@@ -116,6 +121,7 @@ function update(root, dryRun) {
   if (taken.length > 0) stop(`${index.project_name} has a skill of its own named ${taken.join(", ")}, and 321_STD has one with that name now. Rename the project's first. Nothing changed.`);
 
   const plan = planned(root, before, existsSync(join(root, RULES)));
+  if (privacy) index = setPrivacy(index, root, privacy, dryRun);
   const gate = refreshGate(index, root, true);
   const files = [...plan.put, ...plan.drop];
   const engine = { version: VERSION, skills: SHIPPED };
@@ -147,7 +153,7 @@ function update(root, dryRun) {
 const withoutRules = (agents) => agents.replace(/^- The shared rules are .*\n- If AGENTS\.md and a shared rule .*$/m, "- This project's rules are in .claude/rules. Claude loads them by itself, any other AI reads them first.");
 
 // A project gets every file it doesn't have. What's there already stays, except under a shared name.
-function install(root, { name = basename(root), public: open, "no-rules": bare }, dryRun) {
+function install(root, { name = basename(root), "no-rules": bare }, open, dryRun) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) stop(`"${name}" can't be a project's name. Give one with --name: a letter or a digit first, then letters, digits, _ and -.`);
   const plan = planned(root, [], !bare);
   // .gitignore comes first, so git never sees what it keeps out.
@@ -185,8 +191,9 @@ function projectAbove(folder) {
 function main() {
   let options, folders;
   try {
-    ({ values: options, positionals: folders } = parseArgs({ allowPositionals: true, options: { name: { type: "string" }, public: { type: "boolean" }, "no-rules": { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" } } }));
+    ({ values: options, positionals: folders } = parseArgs({ allowPositionals: true, options: { name: { type: "string" }, public: { type: "boolean" }, private: { type: "boolean" }, "no-rules": { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" } } }));
     if (folders.length > 1) throw new Error(`One folder at a time, not ${folders.length}.`);
+    if (options.public && options.private) throw new Error("--public or --private, not both.");
   } catch (e) { stop(`${e.message}\n\n${USAGE}`, 2); }
   if (options.help) { console.log(USAGE); return; }
 
@@ -196,16 +203,17 @@ function main() {
   // Claude Code reads the skills and rules in the home folder in every project.
   if (place === canonicalPath(homedir()) || dirname(place) === place) stop(`${root} is no project's folder. Go to the project's, or name it.`);
   const dryRun = options["dry-run"] === true;
+  const privacy = ["public", "private"].find((setting) => options[setting]);
   if (!existsSync(join(root, REGISTRY))) {
     // A shell that happens to stand in a subfolder would get a second one there.
     const above = folders.length === 0 ? projectAbove(root) : null;
     if (above) stop(`this folder is part of ${above}, which has 321_STD. Run this there. If this folder is a project of its own, name it.`);
-    install(root, options, dryRun);
+    install(root, options, privacy === "public", dryRun);
     return;
   }
   const misplaced = ONLY_NEW.find((name) => options[name] !== undefined);
   if (misplaced) stop(`this project is set up already, and --${misplaced} is only for a new one.`);
-  update(root, dryRun);
+  update(root, privacy, dryRun);
 }
 
 try { main(); } catch (e) { stop(`${e.message}. If anything changed already, running this again finishes it.`); }

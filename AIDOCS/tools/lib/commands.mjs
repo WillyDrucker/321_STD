@@ -1,14 +1,12 @@
-// commands.mjs - every command the engine has, in one table: what runs it, the options it takes and
-// what `help` says about it. An option that isn't listed here is refused.
+// commands.mjs - every command the engine has, in one table: what runs it and what `help` says about it.
 
 import { cmdContext } from "./context.mjs";
 import { cmdDoctor } from "./doctor.mjs";
 import { cmdMark } from "./mark.mjs";
-import { cmdPrivacy } from "./privacy.mjs";
 import { cmdScan } from "./scan.mjs";
 import { cmdSkills } from "./skills.mjs";
 
-// `run` gets the project's registry and the options.
+// `run` gets the project's registry.
 export const COMMANDS = {
   context: {
     run: cmdContext,
@@ -30,19 +28,9 @@ export const COMMANDS = {
     run: cmdSkills,
     about: "List the project's skills with a line on each, the shared ones and its own. /321 shows it.",
   },
-  privacy: {
-    run: cmdPrivacy,
-    options: { set: { type: "string", hint: "<public | private>" } },
-    about: "Show whether git tracks the project's notes and rules, or change it. public keeps them on this PC.",
-  },
 };
-
-export function usage(name) {
-  const options = Object.entries(COMMANDS[name].options ?? {});
-  return [name, ...options.map(([key, { hint }]) => `[--${key} ${hint}]`)].join(" ");
-}
 
 export function printHelp() {
   console.log("node AIDOCS/tools/engine.mjs <command>\n");
-  for (const [name, { about }] of Object.entries(COMMANDS)) console.log(`  ${usage(name)}\n      ${about}`);
+  for (const [name, { about }] of Object.entries(COMMANDS)) console.log(`  ${name}\n      ${about}`);
 }

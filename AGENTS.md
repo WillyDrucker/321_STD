@@ -13,7 +13,7 @@ Purpose: Where every session starts. What this project is, what to read first, a
 
 ## Permissions
 
-- You have full access, so don't ask before ordinary work. Only commits, pushes, releases, live data and dev servers wait for the user's yes.
+- You have full access, so don't ask before ordinary work. Only commits, pushes, releases and live data wait for the user's yes.
 
 ## Rules
 

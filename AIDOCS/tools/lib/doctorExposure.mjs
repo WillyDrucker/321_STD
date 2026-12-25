@@ -38,9 +38,9 @@ const PLACEHOLDER = /your|xxx|example|change|placeholder|dummy|todo|redacted|[<>
 // folder right after home (a fixture's home/.claude) is a test tree, not a user.
 const HOME_PATH = /[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9_-][A-Za-z0-9_.-]*|\/(?:Users|home)\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\//;
 
-// What stays on this PC in every project, then what the public gate adds. It mirrors what gitignore.mjs
-// writes, checked against git's lists instead of the text. The dotfiles match at any depth, as the
-// ignore patterns do.
+// What stays on this PC in every project, then what the public gate adds. It mirrors the .gitignore that
+// 321_STD writes, checked against git's lists instead of the text. The dotfiles match at any depth, as
+// the ignore patterns do.
 const ALWAYS_LOCAL = [
   [/^AIDOCS\/ENV\/[^/]+_ENV_CODE\.md$/, "the code page ENV doc"],
   [/^AIDOCS\/ENV\/(?:.+\/)?(?:[^/]+\.(?:key|pem|p12|pfx|env)|id_rsa|id_ed25519)$/, "a credential file"],

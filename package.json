@@ -1,12 +1,15 @@
 {
   "name": "321-std",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
-  "description": "The 321 standard: skills, rules, notes and a few scripts for a project you build with an AI assistant.",
+  "description": "Notes, rules, skills and a few scripts for a project you build with an AI assistant, so any new session can take over.",
+  "homepage": "https://321done.ai/std",
+  "license": "MIT",
   "type": "module",
   "bin": "./setup.mjs",
   "files": [
     "setup.mjs",
+    "setup",
     "AGENTS.md",
     "CLAUDE.md",
     "CHANGELOG.md",

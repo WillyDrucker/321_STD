@@ -208,7 +208,8 @@ test("what can't be a project's folder or name is refused before anything is wri
   await refused(p.setupAt(join(p.base, "other"), "--name", "-foo"), /--name/, 2);
   await refused(p.setupAt(join(p.base, "other"), "--dryrun"), /Unknown option '--dryrun'[\s\S]*--dry-run/, 2);
   await refused(p.setupAt(join(p.base, "other"), "again"), /One folder at a time, not 2/, 2);
-  await refused(p.setup("--public"), /this project is set up already, and --public is only for a new one/);
+  await refused(p.setup("--no-rules"), /this project is set up already, and --no-rules is only for a new one/);
+  await refused(p.setup("--public", "--private"), /--public or --private, not both/, 2);
   assert.deepEqual(readdirSync(p.base), ["Refusals"]);
   p.write(REGISTRY, "{");
   await refused(p.setup(), /JSON/);

@@ -14,8 +14,11 @@ const versionIn = (text) => { try { return JSON.parse(text).engine.version; } ca
 export function changedHere(root, index) {
   const came = gitOutput(root, ["log", "-1", "--format=%H", "-G", '"version"', "--", REGISTRY]).trim();
   if (!came || versionIn(gitOutput(root, ["show", `${came}:./${REGISTRY}`])) !== index.engine?.version) return [];
-  const folders = sharedFolders(index);
-  const then = idsIn(root, came, folders);
+  const then = idsIn(root, came, sharedFolders(index));
+  // A folder that commit doesn't have was off git then, as a public project's rules are. Nothing says how
+  // its files came.
+  const folders = sharedFolders(index).filter((folder) => [...then.keys()].some((rel) => rel.startsWith(`${folder}/`)));
+  if (folders.length === 0) return [];
   // What came since, unless git ignores it. What git stopped tracking still counts as it is on disk.
   const since = gitOutput(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", ...folders]).split("\0").filter((rel) => rel && !then.has(rel));
   const there = [...then.keys(), ...since].filter((rel) => existsSync(join(root, rel)));

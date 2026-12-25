@@ -18,6 +18,9 @@ export const STATE = `${TOOLS}/state.json`;
 export const RULES = ".claude/rules/321_STD";
 export const SKILLS = ".claude/skills";
 
+// How 321_STD's own lines in a public project's .gitignore begin, the ones that keep the notes off git.
+export const GATE = "# Privacy gate (public) - BEGIN";
+
 // What 321_STD owns in a project, and an update replaces. Everything else is the project's own.
 export const sharedFolders = (index) => [TOOLS, RULES, ...(index.engine?.skills ?? []).map((name) => `${SKILLS}/${name}`)];
 

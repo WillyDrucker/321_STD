@@ -2,8 +2,9 @@
 // everywhere. The project's notes, rules and documents are kept off git only by the public gate, a block
 // between two marked lines, so the project's own lines around it are never touched.
 
-const BLOCK_BEGIN = "# Privacy gate (public) - BEGIN. Managed by `engine.mjs privacy`. Do not edit between the markers.";
-const BLOCK_END = "# Privacy gate - END";
+import { GATE } from "../AIDOCS/tools/lib/paths.mjs";
+
+const GATE_END = "# Privacy gate - END";
 
 const COMMON = `# Scratch
 TEMP/
@@ -60,20 +61,18 @@ out/
 build/
 `;
 
-const PUBLIC_PATTERNS = `# The notes, the rules and the documents stay on this PC. \`node AIDOCS/tools/engine.mjs privacy --set
-# private\` opens them, and \`git add\` takes the ones you want in the repository.
+const PUBLIC_LINES = `${GATE}. 321_STD writes these lines, so leave them as they are.
+# The notes, the rules and the documents stay on this PC. The line that installs 321_STD opens them, with
+# --private behind it, and \`git add\` takes the ones you want in the repository.
 .claude/rules/*
 AIDOCS/*
 !AIDOCS/_index.json
 !AIDOCS/tools/
 /WDDOCS/
-/TEMP/`;
+/TEMP/
+${GATE_END}`;
 
-const publicBlock = () => `${BLOCK_BEGIN}\n${PUBLIC_PATTERNS}\n${BLOCK_END}\n`;
-
-export const hasPrivacyBlock = (text) => text.includes(BLOCK_BEGIN);
-
-export const buildGitignore = (mode) => (mode === "public" ? `${COMMON}\n${publicBlock()}` : COMMON);
+export const buildGitignore = (mode) => (mode === "public" ? `${COMMON}\n${PUBLIC_LINES}\n` : COMMON);
 
 // An existing .gitignore with the gate laid or taken out for a mode. A gate that's there is replaced
 // where it stands, so the project's own lines keep their order and their line endings. Without one
@@ -81,10 +80,10 @@ export const buildGitignore = (mode) => (mode === "public" ? `${COMMON}\n${publi
 export function applyPrivacy(text, mode) {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const lines = text.split(/\r?\n/);
-  const gate = mode === "public" ? publicBlock().trimEnd().split("\n") : [];
-  const [start, end, ...more] = lines.flatMap((line, i) => (line === BLOCK_BEGIN || line === BLOCK_END ? [i] : []));
-  if (start !== undefined && (lines[start] !== BLOCK_BEGIN || lines[end] !== BLOCK_END || more.length > 0)) {
-    throw new Error(`the public gate in .gitignore needs its first line and its last line, "${BLOCK_END}", once each. Put that right by hand, then run this again`);
+  const gate = mode === "public" ? PUBLIC_LINES.split("\n") : [];
+  const [start, end, ...more] = lines.flatMap((line, i) => (line.startsWith(GATE) || line === GATE_END ? [i] : []));
+  if (start !== undefined && (!lines[start].startsWith(GATE) || lines[end] !== GATE_END || more.length > 0)) {
+    throw new Error(`the public gate in .gitignore needs its first line and its last line, "${GATE_END}", once each. Put that right by hand, then run this again`);
   }
   if (start !== undefined) lines.splice(start, end - start + 1, ...gate);
   else if (gate.length > 0) lines.splice(lines.at(-1) === "" ? -1 : lines.length, 0, "", ...gate);

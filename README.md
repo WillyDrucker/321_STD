@@ -52,7 +52,7 @@ AIDOCS/
 
 Longer documents go in `WDDOCS/` and scratch files in `TEMP/`, which git ignores. Both folders come with their first file.
 
-A private project keeps all of that in git. In a public one, the notes, the rules and `WDDOCS` stay on your machine, and `doctor` checks that git isn't about to publish them.
+A private project keeps all of that in git. In a public one, the notes, the rules and `WDDOCS` stay on your machine, and `doctor` checks that git isn't about to publish them. If a project changes sides later, run the line from above with `--public` or `--private`.
 
 ### The notes
 
@@ -68,7 +68,7 @@ Every session reads SESSION and MEMORY first, and opens the others when they're 
 
 ### The shared rules
 
-Nine short rules and a list of nudges, under 600 words: who may push and when, names, comments, documents, where files go. They're plain files. Claude Code loads the folder by itself, and `AGENTS.md` sends every other AI there. A project has them by having the folder. Delete it and that project goes without them, and no update adds it back. To have them again, copy it from here.
+Nine short rules and a list of nudges, about 600 words: who may push and when, names, comments, documents, where files go. They're plain files. Claude Code loads the folder by itself, and `AGENTS.md` sends every other AI there. A project has them by having the folder. Delete it and that project goes without them, and no update adds it back. To have them again, copy it from here.
 
 ## Skills
 
@@ -105,3 +105,7 @@ It adds `/321-Compact`, and it tells every compaction what to keep, the automati
 `/321-UpdateSync` brings in new skills, rules and scripts. It runs the same line as an install, which updates a project that has 321_STD already.
 
 `node AIDOCS/tools/engine.mjs help` explains what the scripts can do.
+
+## License
+
+MIT, as in [LICENSE](LICENSE). Use it, change it and pass it on.

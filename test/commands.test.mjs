@@ -10,6 +10,7 @@ import { COMMANDS } from "../AIDOCS/tools/lib/commands.mjs";
 import { project, REAL, SKILLS } from "./lib/project.mjs";
 
 const p = await project("CommandsProj");
+const done = async (running) => { const { code, out } = await running; assert.equal(code, 0, out); return out; };
 const real = (rel) => readFileSync(join(REAL, rel), "utf8");
 const NAMES = ["321", "321-AutoPush", "321-DevAudit", "321-StartWatcher", "321-StopWatcher", "321-Update", "321-UpdateSync"];
 const shared = NAMES.map((name) => ({ name, text: real(`${SKILLS}/${name}/SKILL.md`) }));
@@ -26,16 +27,10 @@ test("an unknown command exits 2 and lists the commands, and help names every on
   assert.equal((await p.engine()).code, 1);
 });
 
-test("a mistyped option, a missing value or a stray argument stops the command and shows how it's used", async () => {
-  for (const [args, says] of [
-    [["privacy", "--sett", "public"], /Unknown option '--sett'[\s\S]*Usage: privacy \[--set <public \| private>\]/],
-    [["privacy", "--set"], /Usage: privacy \[--set <public \| private>\]/],
-    [["mark", "now"], /Unexpected argument 'now'/],
-    [["doctor", "--root", "."], /Unknown option '--root'/],
-  ]) {
+test("anything more behind a command stops it", async () => {
+  for (const args of [["mark", "now"], ["doctor", "--root", "."], ["context", "--help"]]) {
     const { code, out } = await p.engine(...args);
-    assert.equal(code, 2, args.join(" "));
-    assert.match(out, says);
+    assert.deepEqual([code, out], [2, `${args[0]} takes no options, so nothing ran: ${args.slice(1).join(" ")}\n`]);
   }
   assert.ok(!p.has("AIDOCS/tools/state.json"), "nothing ran");
 });
@@ -90,17 +85,19 @@ test("the shared texts name only commands and files that are there", () => {
     for (const [, command, rest] of text.matchAll(/engine\.mjs ([a-z][a-z-]*)([^`\n]*)/g)) {
       named++;
       assert.ok(command === "help" || Object.hasOwn(COMMANDS, command), `${name} names ${command}`);
-      for (const [, option] of rest.matchAll(/--([a-z-]+)/g)) assert.ok(Object.hasOwn(COMMANDS[command].options ?? {}, option), `${name} names ${command} --${option}`);
+      assert.doesNotMatch(rest, /--/, `${name}: ${command} takes no options`);
     }
     for (const [, note] of text.matchAll(/AIDOCS\/(?:<PROJECT>|MY_PROJECT|PROJECTNAME)_([A-Z-]+)\.md/g)) assert.ok(p.has(`AIDOCS/CommandsProj_${note}.md`) || note === "SETUP", `${name} names ${note}`);
   }
   assert.ok(named >= 8, `only ${named} commands found`);
 });
 
-test("the line that installs and updates is the same everywhere", () => {
+test("the line that installs and updates is the same everywhere, with options it has", async () => {
   const line = "npx --yes --allow-git=root github:WillyDrucker/321_STD";
-  for (const rel of ["README.md", "setup.mjs", `${SKILLS}/321-UpdateSync/SKILL.md`]) {
-    const found = real(rel).match(/npx [^\n`]*321_STD/g);
-    assert.ok(found.length > 0 && found.every((one) => one === line), rel);
+  const help = await done(p.setup("--help"));
+  for (const rel of ["README.md", "setup.mjs", "AIDOCS/PROJECTNAME_SETUP.md", "AIDOCS/tools/lib/doctorIntegrity.mjs", `${SKILLS}/321-UpdateSync/SKILL.md`]) {
+    const found = [...real(rel).matchAll(/(npx [^\n`"]*321_STD)([^\n`"]*)/g)];
+    assert.ok(found.length > 0 && found.every(([, one]) => one === line), rel);
+    for (const [option] of found.flatMap(([, , rest]) => rest.match(/--[a-z-]+/g) ?? [])) assert.match(help, new RegExp(`^  ${option}`, "m"), rel);
   }
 });

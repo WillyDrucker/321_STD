@@ -43,7 +43,7 @@ function files(root, name) {
 // A copy of this checkout that `change` can edit, standing in for a newer 321_STD. Gives its setup.mjs.
 export function newer(change = () => {}) {
   const root = scratch("321-std-");
-  for (const part of ["setup.mjs", "package.json", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "AIDOCS", ".claude"]) cpSync(join(REAL, part), join(root, part), { recursive: true });
+  for (const part of ["setup.mjs", "setup", "package.json", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "AIDOCS", ".claude"]) cpSync(join(REAL, part), join(root, part), { recursive: true });
   const std = files(root, "PROJECTNAME");
   std.write("package.json", std.read("package.json").replace(/"version": "[^"]*"/, '"version": "9.9.9"'));
   change(std);

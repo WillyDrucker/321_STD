@@ -4,10 +4,11 @@
 
 import { existsSync, readFileSync } from "node:fs";
 
-import { hasPrivacyBlock } from "./gitignore.mjs";
 import { checkShape } from "./notes.mjs";
-import { fromRoot, isFile, notePath, ROOT, RULES, SKILLS } from "./paths.mjs";
+import { fromRoot, GATE, isFile, notePath, ROOT, RULES, SKILLS } from "./paths.mjs";
 import { changedHere } from "./shared.mjs";
+
+const INSTALL = "npx --yes --allow-git=root github:WillyDrucker/321_STD";
 
 // Errors fail the run (the structure is wrong), warnings don't (the project works all the same).
 export const runIntegrityChecks = (index) => ({
@@ -62,11 +63,11 @@ function checkSharedFiles(index) {
 function checkPrivacyLeak(index) {
   const ignore = read(".gitignore");
   if (ignore === null) return ["there's no .gitignore, so git would take secrets and scratch files too"];
-  if (index.privacy === "public" && !hasPrivacyBlock(ignore)) return ["the project is public, and .gitignore doesn't keep the notes, the rules and WDDOCS off git. Run `node AIDOCS/tools/engine.mjs privacy --set public`"];
+  if (index.privacy === "public" && !ignore.includes(GATE)) return [`the project is public, and .gitignore doesn't keep the notes, the rules and WDDOCS off git. Run \`${INSTALL} --public\``];
   return [];
 }
 
 // A private project with the public gate keeps its notes out of its own repository. Nothing leaks.
 function checkPrivacyDrift(index) {
-  return index.privacy !== "public" && hasPrivacyBlock(read(".gitignore") ?? "") ? ["the project is private, and .gitignore still keeps the notes off git. Run `node AIDOCS/tools/engine.mjs privacy --set private`"] : [];
+  return index.privacy !== "public" && read(".gitignore")?.includes(GATE) ? [`the project is private, and .gitignore still keeps the notes off git. Run \`${INSTALL} --private\``] : [];
 }
