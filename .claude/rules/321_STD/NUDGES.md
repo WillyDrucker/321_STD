@@ -7,3 +7,4 @@ Purpose: Small habits to keep in mind. Don't check for them, and never stop for 
 - Keep version numbers out of code, names and comments. Git and the changelog hold them.
 - Use the latest stable version of a package, unless the framework picks its own.
 - Remove what your change leaves unused.
+- If a new skill needs a switch, try -FULL and -AUTO first.

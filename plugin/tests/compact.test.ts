@@ -3,37 +3,20 @@ import { expect, mock, test } from 'claude-code/testing'
 // A command as the person types it.
 const typed = (command: string, args = '') => ({ command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } }) as const
 
-test('/321-Compact, and /321 -Compact as before, compact by themselves and pass the extra words on', async ($, on) => {
+test('/321-Compact compacts by itself and passes the extra words on', async ($, on) => {
   const clock = mock.clock(on)
   const ran: string[][] = []
   on('command.run', (_$, e) => {
     ran.push([e.command, e.args])
     return { text: 'done' }
   })
-  for (const [command, args, words] of [
-    ['321-Compact', 'keep the login work', 'keep the login work'],
-    ['321-Compact', '', ''],
-    ['321', '-Compact keep the login work', 'keep the login work'],
-    ['321', '-compact', ''],
-  ] as const) {
+  for (const words of ['keep the login work', '']) {
     ran.length = 0
-    expect((await $.command.run(typed(command, args))).text).toBe('Compacting this session.')
+    expect((await $.command.run(typed('321-Compact', words))).text).toBe('Compacting this session.')
     expect(ran).toEqual([])
     await clock.advance(1)
     expect(ran).toEqual([['compact', words]])
   }
-})
-
-test('every other command typed the earlier way goes on to the project', async ($, on) => {
-  const seen: string[] = []
-  on('command.run', (_$, e) => {
-    seen.push(`${e.command} ${e.args}`)
-    return { text: 'the project' }
-  })
-  for (const args of ['', '-Update', '-Update -FULL', '-Compactor', '-Compact-Notes']) {
-    expect((await $.command.run(typed('321', args))).text).toBe('the project')
-  }
-  expect(seen).toEqual(['321 ', '321 -Update', '321 -Update -FULL', '321 -Compactor', '321 -Compact-Notes'])
 })
 
 test('a compaction is told what to keep, ahead of what the user typed', async ($, on) => {

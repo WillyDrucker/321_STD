@@ -1,25 +1,14 @@
-# Scratch / temp
+# Scratch
 TEMP/
 *.tmp
 *.log
 
-# The fetched copy of 321_STD a sync works from.
-INSTALL/engine/
+# This checkout's own documents, the session handoff and the deploy steps among them
+/WDDOCS/
+AIDOCS/ENV/
 
-# Setup migration archive: keep the empty folder for reference, ignore captured contents (transient, deleted after review)
-AIDOCS/*_SETUP_ARCHIVE/*
-!AIDOCS/*_SETUP_ARCHIVE/.gitkeep
-
-# Environment docs: keep the folder, ignore contents (may hold secrets / setup notes - local-only)
-AIDOCS/ENV/*
-!AIDOCS/ENV/.gitkeep
-
-# Persistent script state (machine-local). Auto-bootstrapped on first run.
+# The scripts' record, if one is ever made here
 AIDOCS/tools/state.json
-
-# The review queue: reports projects send with the review command. Each one quotes private
-# project content (rules, diffs, notes), so none is ever published.
-/REVIEW/
 
 # OS
 .DS_Store
@@ -32,7 +21,7 @@ desktop.ini
 *.swp
 *~
 
-# Node (if tooling grows)
+# Node
 node_modules/
 npm-debug.log*
 pnpm-debug.log*
@@ -43,26 +32,11 @@ pnpm-debug.log*
 .env.local
 .env.*.local
 
-# Local MCP server config (machine-local paths / IDs / tokens, written by Claude Code or external MCP tooling). Never commit.
+# Settings with paths, addresses or tokens of this PC
 .mcp.json
 .claude/settings.local.json
 
-# WDDOCS is local-only working docs (design, ideas, archive, releases, handoff).
-# The folder skeleton (ARCHIVE / DESIGN / IDEAS) is published empty via .gitkeep,
-# no content is published. This covers SESSION_HANDOFF.md and the RELEASES deploy
-# runbook (machine paths) too.
-/WDDOCS/*
-!/WDDOCS/ARCHIVE/
-!/WDDOCS/DESIGN/
-!/WDDOCS/IDEAS/
-/WDDOCS/ARCHIVE/*
-/WDDOCS/DESIGN/*
-/WDDOCS/IDEAS/*
-!/WDDOCS/ARCHIVE/.gitkeep
-!/WDDOCS/DESIGN/.gitkeep
-!/WDDOCS/IDEAS/.gitkeep
-
-# Build artifacts (none yet, reserved)
+# Build artifacts
 dist/
 out/
 build/

@@ -1,13 +1,22 @@
 {
   "name": "321-std",
+  "version": "0.4.0",
   "private": true,
-  "description": "The 321 standard: the engine, the commands and the shared rules a project installs and keeps in sync. The engine version lives in AIDOCS/_index.json.",
+  "description": "The 321 standard: skills, rules, notes and a few scripts for a project you build with an AI assistant.",
   "type": "module",
+  "bin": "./setup.mjs",
+  "files": [
+    "setup.mjs",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CHANGELOG.md",
+    "AIDOCS",
+    ".claude"
+  ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test \"test/*.test.mjs\" && bash test/suite.sh",
-    "doctor": "node AIDOCS/tools/engine.mjs doctor"
+    "test": "node --test \"test/*.test.mjs\""
   }
 }

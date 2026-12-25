@@ -1,15 +1,18 @@
-// commands.test.mjs - the engine's command line: what's refused and what help prints. And the shared
-// commands a person types: their shape, and that they name only what the engine has.
+// commands.test.mjs - the engine's command line, the index of the skills, and the shared skills: their
+// shape, and that they name only what's there.
 
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { COMMANDS } from "../AIDOCS/tools/lib/commands.mjs";
-import { project, REAL } from "./lib/project.mjs";
+import { project, REAL, SKILLS } from "./lib/project.mjs";
 
 const p = await project("CommandsProj");
+const real = (rel) => readFileSync(join(REAL, rel), "utf8");
+const NAMES = ["321", "321-AutoPush", "321-DevAudit", "321-StartWatcher", "321-StopWatcher", "321-Update", "321-UpdateSync"];
+const shared = NAMES.map((name) => ({ name, text: real(`${SKILLS}/${name}/SKILL.md`) }));
 
 test("an unknown command exits 2 and lists the commands, and help names every one", async () => {
   const unknown = await p.engine("no-such-command");
@@ -25,60 +28,79 @@ test("an unknown command exits 2 and lists the commands, and help names every on
 
 test("a mistyped option, a missing value or a stray argument stops the command and shows how it's used", async () => {
   for (const [args, says] of [
-    [["upgrade", "--dryrun"], /Unknown option '--dryrun'[\s\S]*Usage: upgrade \[--dry-run\]/],
+    [["privacy", "--sett", "public"], /Unknown option '--sett'[\s\S]*Usage: privacy \[--set <public \| private>\]/],
     [["privacy", "--set"], /Usage: privacy \[--set <public \| private>\]/],
     [["mark", "now"], /Unexpected argument 'now'/],
-    [["doctor", "--root"], /--root/],
+    [["doctor", "--root", "."], /Unknown option '--root'/],
   ]) {
     const { code, out } = await p.engine(...args);
     assert.equal(code, 2, args.join(" "));
     assert.match(out, says);
   }
-  assert.ok(!existsSync(p.at("AIDOCS/tools/state.json")), "nothing ran");
+  assert.ok(!p.has("AIDOCS/tools/state.json"), "nothing ran");
 });
 
-const FOLDERS = join(REAL, ".claude/skills");
-const NAMES = ["321", "321-AutoPush", "321-DevAudit", "321-StartWatcher", "321-StopWatcher", "321-Update", "321-UpdateSync"];
-const shared = NAMES.map((name) => ({ name, text: readFileSync(join(FOLDERS, name, "SKILL.md"), "utf8") }));
-
-test("every shared command arrives, and nothing else does", () => {
-  assert.deepEqual(readdirSync(FOLDERS).sort(), NAMES);
-  assert.deepEqual(readdirSync(p.at(".claude/skills")).sort(), NAMES);
+test("the index lists the shared skills, then the project's own, as soon as their folders are there", async () => {
+  const list = async () => (await p.engine("skills")).out;
+  const before = await list();
+  assert.deepEqual([...before.matchAll(/^- `\/([\w-]+)`/gm)].map((m) => m[1]), [...NAMES.slice(1), "321-Compact"], "all but itself");
+  assert.match(before, /- `\/321-DevAudit` `\[-AUTO \| -FULL\]`: Audit code and docs\. /);
+  assert.match(before, /\n\*\*This project's own\*\*\n\nNone yet\. One is a folder in/);
+  p.write(`${SKILLS}/known/SKILL.md`, "---\nuser-invocable: false\ndescription: What Claude should know.\n---\n");
+  assert.match(await list(), /own\*\*\n\nNone yet\./, "one that nobody types isn't listed");
+  const long = `Scrapes one provider. ${"Use it when the user asks for it. ".repeat(9)}`.trim();
+  p.write(`${SKILLS}/321-Scrape/SKILL.md`, `---\r\ndescription: >-\r\n  ${long.replace(". ", ".\r\n  ")}\r\nargument-hint: "<provider>"\r\n---\r\n\r\n# Ours\r\n`);
+  p.write(`${SKILLS}/backup/SKILL.md`, "Copy the data folder.\n");
+  p.write(`${SKILLS}/unfinished/NOTES.md`, "no skill yet\n");
+  const own = (await list()).split("**This project's own**\n\n")[1];
+  assert.match(own, /^- `\/321-Scrape` `<provider>`: Scrapes one provider\. (?:Use it when the user asks for it\. ?)+\n- `\/backup`\n$/);
+  assert.ok(own.split("\n")[0].length < 200, "a long one is cut after a sentence");
+  p.registry((index) => { delete index.engine; });
+  assert.match(await list(), /own\*\*[\s\S]*`\/321-Update`/, "a registry that doesn't say so makes none of them shared");
 });
 
-test("the shared commands name only what the engine has", () => {
-  const others = ["INSTALL/setup.md", "AGENTS.md", "AIDOCS/PROJECTNAME_DEV-AUDIT.md", "AIDOCS/PROJECTNAME_AUTO-PUSH.md"].map((f) => readFileSync(join(REAL, f), "utf8"));
-  const text = [...shared.map((c) => c.text), ...others].join("\n");
-  const named = [...text.matchAll(/engine\.mjs ([a-z][a-z-]*)/g)].map((m) => m[1]);
-  assert.ok(named.length >= 8, `only ${named.length} commands found`);
-  for (const name of named) assert.ok(Object.hasOwn(COMMANDS, name), `one names ${name}`);
-  // /321-UpdateSync gives its steps without the path to the engine.
-  for (const [, name] of shared.find((c) => c.name === "321-UpdateSync").text.matchAll(/`([a-z][a-z-]*)(?: --[^`]*)?`/g)) assert.ok(["help", "customizations"].includes(name) || Object.hasOwn(COMMANDS, name), `/321-UpdateSync names ${name}`);
-  for (const [, code] of text.matchAll(/`(?:node AIDOCS\/tools\/engine\.mjs )?([^`\n]+)`/g)) {
-    const [name, ...rest] = code.split(" ");
-    if (!Object.hasOwn(COMMANDS, name)) continue;
-    for (const [, option] of rest.join(" ").matchAll(/--([a-z-]+)/g)) assert.ok(option === "root" || Object.hasOwn(COMMANDS[name].options ?? {}, option), `one names ${name} --${option}`);
-  }
+test("/321 finds the index wherever the session's shell stands", () => {
+  const [{ text }] = shared;
+  const command = text.match(/^!`(.*)`$/m)[1];
+  assert.equal(text.match(/^allowed-tools: Bash\((.*)\)$/m)[1], command, "or Claude Code would ask first");
+  const path = command.match(/^node "\$\{CLAUDE_SKILL_DIR\}\/(.*)" skills$/)[1];
+  assert.equal(join(p.at(`${SKILLS}/321`), path), p.at("AIDOCS/tools/engine.mjs"));
 });
 
-test("a shared command has its folder's name, says what it's for, and takes no switch but -AUTO and -FULL", () => {
+test("every shared skill arrives, and nothing else is in the folder", () => {
+  assert.deepEqual(readdirSync(join(REAL, SKILLS)).sort(), NAMES);
+});
+
+test("a shared skill has its folder's name, says what it's for, and takes no switch but -AUTO and -FULL", () => {
   for (const { name, text } of shared) {
     const front = text.match(/^---\n([\s\S]*?)\n---\n/)[1];
     assert.doesNotMatch(front, /^name:/m, name);
     assert.match(front, /^description: \S/m, name);
-    assert.ok(text.includes(`\n# /${name}\n`), `${name}: the heading`);
+    assert.ok(text.includes(`\n# /${name}\n\n**Purpose:** `), `${name}: the heading`);
     const hint = front.match(/^argument-hint:(.*)$/m)?.[1];
     assert.ok([undefined, ' "[-FULL]"', ' "[-AUTO | -FULL]"'].includes(hint), `${name}: ${hint}`);
-    for (const [, other] of text.matchAll(/\/(321-[A-Za-z]+)/g)) assert.ok(other === "321-Compact" || shared.some((c) => c.name === other), `${name} names /${other}`);
+    for (const [, other] of text.matchAll(/\/(321-[A-Za-z]+)/g)) assert.ok(other === "321-Compact" || NAMES.includes(other), `${name} names /${other}`);
   }
 });
 
-test("sync-backlog does nothing until a tracker issue is named, and refuses a bad one", async () => {
-  assert.match((await p.engine("sync-backlog")).out, /mirror is off/);
-  for (const bad of ["5", true, -3, [5], 0, { number: 5, repo: "no-slash" }]) {
-    p.registry((index) => { index.integrations = { backlog_issue: bad }; });
-    const { code, out } = await p.engine("sync-backlog");
-    assert.equal(code, 0);
-    assert.match(out, /must be|mirror is off/, JSON.stringify(bad));
+test("the shared texts name only commands and files that are there", () => {
+  const texts = [...shared, ...["AGENTS.md", "README.md", "AIDOCS/PROJECTNAME_SETUP.md", "AIDOCS/PROJECTNAME_DEV-AUDIT.md", "AIDOCS/PROJECTNAME_AUTO-PUSH.md", `${SKILLS}/321-StartWatcher/ADD-PROJECT.md`].map((name) => ({ name, text: real(name) }))];
+  let named = 0;
+  for (const { name, text } of texts) {
+    for (const [, command, rest] of text.matchAll(/engine\.mjs ([a-z][a-z-]*)([^`\n]*)/g)) {
+      named++;
+      assert.ok(command === "help" || Object.hasOwn(COMMANDS, command), `${name} names ${command}`);
+      for (const [, option] of rest.matchAll(/--([a-z-]+)/g)) assert.ok(Object.hasOwn(COMMANDS[command].options ?? {}, option), `${name} names ${command} --${option}`);
+    }
+    for (const [, note] of text.matchAll(/AIDOCS\/(?:<PROJECT>|MY_PROJECT|PROJECTNAME)_([A-Z-]+)\.md/g)) assert.ok(p.has(`AIDOCS/CommandsProj_${note}.md`) || note === "SETUP", `${name} names ${note}`);
+  }
+  assert.ok(named >= 8, `only ${named} commands found`);
+});
+
+test("the line that installs and updates is the same everywhere", () => {
+  const line = "npx --yes --allow-git=root github:WillyDrucker/321_STD";
+  for (const rel of ["README.md", "setup.mjs", `${SKILLS}/321-UpdateSync/SKILL.md`]) {
+    const found = real(rel).match(/npx [^\n`]*321_STD/g);
+    assert.ok(found.length > 0 && found.every((one) => one === line), rel);
   }
 });

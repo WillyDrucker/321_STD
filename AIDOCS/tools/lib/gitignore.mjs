@@ -1,31 +1,17 @@
-// gitignore.mjs - the .gitignore init lays, privacy flips, and doctor checks, in three tiers: the
-// framework (A) is always tracked, what's the project's own (B: notes, rules, WDDOCS and ENV docs)
-// is kept local only by the public gate, and scratch, secrets, and machine state (C) are ignored in
-// every mode. The template's own .gitignore ("full") is hand-maintained.
+// gitignore.mjs - the .gitignore a new project gets. Scratch, secrets and this PC's own files are ignored
+// everywhere. The project's notes, rules and documents are kept off git only by the public gate, a block
+// between two marked lines, so the project's own lines around it are never touched.
 
-export const PRIVACY_MODES = ["public", "private", "full"];
-
-// Self-delimiting so privacy --set can strip and re-apply the block without touching the
-// project's own ignores around it.
 const BLOCK_BEGIN = "# Privacy gate (public) - BEGIN. Managed by `engine.mjs privacy`. Do not edit between the markers.";
 const BLOCK_END = "# Privacy gate - END";
 
-// Tier C and the always-local WDDOCS lanes, in every mode.
-const COMMON = `# Scratch / temp
+const COMMON = `# Scratch
 TEMP/
 *.tmp
 *.log
 
-# The fetched copy of 321_STD a sync works from.
-INSTALL/engine/
-
-# Setup migration archive: keep the empty folder for reference, ignore captured contents.
-AIDOCS/*_SETUP_ARCHIVE/*
-!AIDOCS/*_SETUP_ARCHIVE/.gitkeep
-
-# Environment docs: private tracks them, public keeps them local (the gate block). A doc
-# never holds a secret, so every mode ignores a credential file dropped into the folder,
-# and the code page channel doc, which names machine paths and the page's address.
+# An ENV doc never holds a secret, so a key dropped into the folder stays off git, and so does the code
+# page's doc, which names paths on this PC.
 AIDOCS/ENV/**/*.key
 AIDOCS/ENV/**/*.pem
 AIDOCS/ENV/**/*.p12
@@ -35,14 +21,11 @@ AIDOCS/ENV/**/id_ed25519
 AIDOCS/ENV/**/*.env
 AIDOCS/ENV/*_ENV_CODE.md
 
-# Persistent script state (machine-local). Auto-bootstrapped on first run.
+# This PC's record of the last update
 AIDOCS/tools/state.json
 
-# WDDOCS always-local (every mode): deploy runbooks (machine paths / secrets) and the
-# session handoff (live status). The rest of WDDOCS is privacy-gated (tracked when
-# private, in the public block below when public).
-/WDDOCS/RELEASES/*
-!/WDDOCS/RELEASES/.gitkeep
+# Release steps with paths on this PC, and the handoff
+/WDDOCS/RELEASES/
 /WDDOCS/SESSION_HANDOFF*.md
 
 # OS
@@ -67,7 +50,7 @@ pnpm-debug.log*
 .env.local
 .env.*.local
 
-# Local MCP server config (machine-local paths / IDs / tokens). Never commit.
+# Settings with paths, addresses or tokens of this PC
 .mcp.json
 .claude/settings.local.json
 
@@ -77,49 +60,20 @@ out/
 build/
 `;
 
-// The tier B gate, public only. Each folder keeps a .gitkeep, so the skeleton publishes without
-// the content.
-const PUBLIC_PATTERNS = `# The notes, the rules, WDDOCS and the ENV docs stay local. Flip to a private repo with
-# \`node AIDOCS/tools/engine.mjs privacy --set private\` (then \`git add\` what you want tracked).
+const PUBLIC_PATTERNS = `# The notes, the rules and the documents stay on this PC. \`node AIDOCS/tools/engine.mjs privacy --set
+# private\` opens them, and \`git add\` takes the ones you want in the repository.
 .claude/rules/*
-AIDOCS/*_MEMORY.md
-AIDOCS/*_MEMORY_EXTENDED.md
-AIDOCS/*_SESSION.md
-AIDOCS/*_SESSION_EXTENDED.md
-AIDOCS/*_BACKLOG.md
-AIDOCS/*_DEV-AUDIT.md
-AIDOCS/*_AUTO-PUSH.md
-# Pruned LIFO overflow: auto-prune writes <doc>_<LANE>_ARCHIVE/<datestamp>_*.md as the
-# recovery net (the legacy flat-file *_ARCHIVE.md pattern is kept ignored for backcompat).
-# Contents, not the folder, so the setup archive's .gitkeep stays publishable.
-AIDOCS/*_ARCHIVE/*
-!AIDOCS/*_SETUP_ARCHIVE/.gitkeep
-AIDOCS/*_ARCHIVE.md
-# The notes a project from before 0.2 still has there.
-AIDOCS/automemory/*
-AIDOCS/ENV/*
-!AIDOCS/ENV/.gitkeep
-/WDDOCS/ARCHIVE/*
-!/WDDOCS/ARCHIVE/.gitkeep
-/WDDOCS/DESIGN/*
-!/WDDOCS/DESIGN/.gitkeep
-/WDDOCS/IDEAS/*
-!/WDDOCS/IDEAS/.gitkeep`;
+AIDOCS/*
+!AIDOCS/_index.json
+!AIDOCS/tools/
+/WDDOCS/
+/TEMP/`;
 
-function publicBlock() {
-  return `${BLOCK_BEGIN}\n${PUBLIC_PATTERNS}\n${BLOCK_END}\n`;
-}
+const publicBlock = () => `${BLOCK_BEGIN}\n${PUBLIC_PATTERNS}\n${BLOCK_END}\n`;
 
-// True when a .gitignore already carries the public privacy block.
-export function hasPrivacyBlock(text) {
-  return text.includes(BLOCK_BEGIN);
-}
+export const hasPrivacyBlock = (text) => text.includes(BLOCK_BEGIN);
 
-// A fresh .gitignore: the common set, plus the gate for public.
-export function buildGitignore(mode) {
-  if (mode === "public") return `${COMMON}\n${publicBlock()}`;
-  return COMMON;
-}
+export const buildGitignore = (mode) => (mode === "public" ? `${COMMON}\n${publicBlock()}` : COMMON);
 
 // An existing .gitignore with the gate laid or taken out for a mode. A gate that's there is replaced
 // where it stands, so the project's own lines keep their order and their line endings. Without one
@@ -138,22 +92,6 @@ export function applyPrivacy(text, mode) {
   return (gate.length > 0 ? out : `${out.replace(/\n{3,}/g, "\n\n").trimEnd()}\n`).replace(/\n/g, eol);
 }
 
-// The tier B paths a flip to public untracks, so committed knowledge leaves the index. They're git's
-// pathspecs, where a plain * crosses folders too and would take a project's SKILL_BACKLOG.md along.
-export const TIER_B_PATHS = [
-  ":(glob)AIDOCS/*_MEMORY.md",
-  ":(glob)AIDOCS/*_MEMORY_EXTENDED.md",
-  ":(glob)AIDOCS/*_SESSION.md",
-  ":(glob)AIDOCS/*_SESSION_EXTENDED.md",
-  ":(glob)AIDOCS/*_BACKLOG.md",
-  ":(glob)AIDOCS/*_DEV-AUDIT.md",
-  ":(glob)AIDOCS/*_AUTO-PUSH.md",
-  ":(glob)AIDOCS/*_ARCHIVE/**",
-  ":(glob)AIDOCS/*_ARCHIVE.md",
-  "AIDOCS/automemory",
-  ".claude/rules",
-  "AIDOCS/ENV",
-  "WDDOCS/ARCHIVE",
-  "WDDOCS/DESIGN",
-  "WDDOCS/IDEAS",
-];
+// What a flip to public takes out of git's index, as git's pathspecs. Git keeps a path's capitals as they
+// were added, even where the disk doesn't care.
+export const GATED_PATHS = [":(icase)AIDOCS", ":(icase).claude/rules", ":(icase)WDDOCS", ":(exclude,icase)AIDOCS/_index.json", ":(exclude,icase)AIDOCS/tools"];

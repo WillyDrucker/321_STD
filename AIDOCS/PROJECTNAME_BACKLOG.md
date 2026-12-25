@@ -1,11 +1,15 @@
 # PROJECTNAME - BACKLOG
 
-**Purpose:** Long-term forward-looking direction. Features at the top hold committed direction the project intends to pursue, Ideas below hold exploratory thinking and refactor candidates. Both sections are LIFO (newest on top). Routine updates add entries here, never ad-hoc. Follow-ups and in-flight work belong in SESSION.
+**Purpose:** Work the user has said yes to and nobody has started, the next one on top. It's not a dumping ground, and no place to put work off. Open it when the user asks what's next, and in an update.
 
-## Features
+An entry has to meet all three:
 
-(no entries yet)
+- The user said yes to this piece of work.
+- It can start as it stands, with nothing left to find out or decide.
+- It says when it's done.
 
-## Ideas
+What's left of the work in hand stays in SESSION, and an audit finding in the audit file, until it's done. What was only talked about goes in IDEAS.
 
-(no entries yet)
+## Next
+
+(no entries yet - one bullet each: what it is, what it's for and "Done when ...")

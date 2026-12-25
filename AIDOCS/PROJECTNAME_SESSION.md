@@ -1,6 +1,6 @@
 # PROJECTNAME - SESSION
 
-**Purpose:** Backbone log of project history. Current State at the top reflects live operational reality, overwritten each pass. Below the divider, LIFO holds the running history of project-significant events - changes, decisions, findings, friction, milestones, failed attempts, newest on top. Longer-form technical narrative in `PROJECTNAME_SESSION_EXTENDED.md`.
+**Purpose:** Where things stand, so a new session can take over without asking. Read it at the start of every session. A bullet that starts with `[+]` has a longer story in `PROJECTNAME_SESSION_EXTENDED.md`, under the same heading.
 
 ## Current State
 
@@ -10,4 +10,4 @@
 
 ## LIFO
 
-(no entries yet - project-significant events, changes, decisions, findings, friction, milestones, and failed attempts land here)
+(no entries yet - what changed, was decided or was learned, the newest on top)

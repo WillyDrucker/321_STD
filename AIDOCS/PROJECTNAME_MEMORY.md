@@ -1,33 +1,27 @@
 # PROJECTNAME - MEMORY
 
-**Purpose:** Project identity, durable decisions, and distilled learnings. Six static sections at the top hold the schema (the Big 6). Below the divider, LIFO (newest on top) holds durable observations. Anchored detail in `PROJECTNAME_MEMORY_EXTENDED.md`.
+**Purpose:** How this project works. Read it at the start of every session. Each topic says what holds today, and gets corrected where it stands.
 
 ## Overview
 
-(fill in - product, audience, problem, lineage)
+(fill in - who it's for, what it has to do well, how it came about)
 
 ## Stack
 
-(fill in - framework, language, key tech. Use `see <file>` pointers for versions and paths - the code is authoritative)
+(fill in - the framework, the language and the services, and why these)
 
 ## Architecture
 
-(fill in - how code and docs organize, key flows, what loads when. `_index.json` owns canonical paths)
+(fill in - how the code and the documents are organized, the main flows, where to look first)
 
 ## Environment
 
-(fill in - env files, required keys, local dev. Or note "none yet")
+(fill in - what has to be installed, how to run it here, where each key is kept)
 
 ## Pipeline
 
-(fill in - build, deploy, release flow, CHANGELOG behavior)
+(fill in - how it's built, tested and shipped)
 
 ## Conventions
 
-(fill in - branching, version policy, quality gates, code-review posture)
-
----
-
-## LIFO
-
-(no entries yet - `/321-Update` adds them)
+(fill in - how things are done here, beyond what the rules say)

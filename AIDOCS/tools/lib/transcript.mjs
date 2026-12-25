@@ -5,7 +5,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { claudeProjectDir, repoRoot } from "./paths.mjs";
+import { claudeProjectDir, ROOT } from "./paths.mjs";
 import { sessionId } from "./state.mjs";
 import { shorten, wordCount } from "./text.mjs";
 
@@ -14,7 +14,7 @@ const CHUNK_BYTES = 4 << 20;
 const SLACK_MS = 60 * 60_000;
 // A pasted log or file counts for its opening and its end.
 const MESSAGE_WORDS = 300;
-// A ceiling, not a target: the longest stretch between two updates so far came to about this much.
+// Past this the closing answers get cut. The longest stretch between two updates so far came to about as much.
 const ALL_WORDS = 50_000;
 
 // The file's lines from the last one back, so a transcript of 2 GB costs only its newest part.
@@ -39,10 +39,11 @@ function* newestFirst(file) {
 
 const textOf = (content) => (typeof content === "string" ? content : (content ?? []).filter((c) => c.type === "text").map((c) => c.text).join("\n"));
 
-// A typed message as the user saw it: a slash command in one line, and nothing the editor added.
+// A typed message as the user saw it: a slash command in one line, and nothing the editor added. A command
+// opens with its tags. Further on, they're part of what was typed.
 function typed(content) {
   const text = textOf(content).replace(/<(system-reminder|ide_\w+)>[\s\S]*?<\/\1>/g, "").trim();
-  const command = text.match(/<command-name>([\s\S]*?)<\/command-name>/)?.[1];
+  const command = text.match(/^(?:<command-message>[^]*?<\/command-message>\s*)?<command-name>([^]*?)<\/command-name>/)?.[1];
   return command ? `${command} ${text.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] ?? ""}`.trim() : text;
 }
 
@@ -66,8 +67,8 @@ function said(entry) {
   return { who: "session", text: entry.message?.stop_reason === "end_turn" ? textOf(entry.message.content).trim() : "" };
 }
 
-// Whole up to the ceiling. Past it the closing answers are cut evenly, since what the notes lack can
-// sit in any of them.
+// Whole up to ALL_WORDS. Past it the closing answers are cut evenly, since what the notes lack can sit in
+// any of them, and what the user said stays.
 function fit(rows) {
   let cut = rows;
   for (const limit of [Infinity, 600, 400, 200, 100]) {
@@ -81,7 +82,7 @@ function fit(rows) {
 // it what came after its last compaction, so that part is left out. `found` says whether its own
 // transcript is there and reads, since the message that started the update has to be in it.
 export function saidSince(since) {
-  const dir = claudeProjectDir(repoRoot());
+  const dir = claudeProjectDir(ROOT);
   const own = `${sessionId()}.jsonl`;
   const rows = new Map();
   const inSight = new Set();

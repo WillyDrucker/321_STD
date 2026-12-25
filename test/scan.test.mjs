@@ -3,10 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { project } from "./lib/project.mjs";
+import { project, SKILLS } from "./lib/project.mjs";
 
 const p = await project("ScanProj");
-p.git("init", "-q");
 const lines = (n, text = "line") => Array.from({ length: n }, (_, i) => `${text} ${i + 1}`).join("\n");
 const doc = (body) => `# Doc\n\n**Purpose:** scan test.\n\n${body}\n`;
 async function scan() {
@@ -53,4 +52,24 @@ test("a doc may name an ignored file, one from its own folder, or one that's his
   const out = under(await scan(), "doc links");
   assert.match(out, /docs\/ops\.md:5 docs\/nothing\.md/);
   for (const fine of ["keys.md", "run.log", "TEMP/", "old.mjs", "older.mjs"]) assert.ok(!out.includes(fine), fine);
+});
+
+test("a link in a doc goes from the doc's own folder, and one out of the project is passed over", async () => {
+  p.write(".gitignore", `${p.read(".gitignore")}\nmanual/private/\n`);
+  p.write("manual/pics/plan b.png", "a picture");
+  p.write("handbook/a.txt", "a text of its own\n");
+  p.write("manual/one.md", doc("[two](two.md), [up](../handbook/a.txt#top), ![plan](pics/plan%20b.png), [gone](gone.md), [far](../nowhere/x.md \"title\"), [web](https://a.b/c), [page](/about), [here](#top), [std](../../321_STD/README.md), [root](..)\n\n`[no](link.md)`\n\n~~~md\n[an](example.md) and `notes/none.md`\n~~~"));
+  p.write("manual/two.md", doc("[one](./one.md) and [the folder](pics/)"));
+  p.write("manual/log.md", doc("The run is in [today's](private/run.md)."));
+  const out = under(await scan(), "doc links");
+  assert.deepEqual(out.match(/manual\/\S+ \S+/g), ["manual/one.md:5 manual/gone.md", "manual/one.md:5 nowhere/x.md"]);
+});
+
+test("the shared files are left out, and a skill of the project's own isn't", async () => {
+  p.write(`${SKILLS}/321-Update/SKILL.md`, `${lines(320)}\n`);
+  p.write("AIDOCS/tools/lib/long.mjs", `${lines(320, "// long")}\n`);
+  p.write(`${SKILLS}/321-Ours/SKILL.md`, `${lines(310)}\n`);
+  const out = under(await scan(), "files of 300 lines");
+  assert.match(out, /310 \.claude\/skills\/321-Ours\/SKILL\.md/);
+  assert.doesNotMatch(out, /321-Update|long\.mjs/);
 });

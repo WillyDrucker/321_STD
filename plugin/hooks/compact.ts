@@ -28,12 +28,6 @@ export const register: Register = (on) => {
 
   on('command.run', { command: NAME }, ($, e) => compactSoon($, e.args))
 
-  // The earlier way to type it, `/321 -Compact`, runs the command 321.
-  on('command.run', { command: '321' }, ($, e, next) => {
-    const typed = /^-compact(?:\s+([\s\S]*))?$/i.exec(e.args.trim())
-    return typed ? compactSoon($, typed[1] ?? '') : next(e)
-  })
-
   // A subagent's own compaction is left alone, since none of this is about its work.
   on('session.compact', (_$, e, next) =>
     e.agentId ? next(e) : next({ ...e, instructions: [KEEP, e.instructions].filter(Boolean).join('\n\n') }),
