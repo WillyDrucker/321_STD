@@ -1,7 +1,6 @@
 ---
 description: Commit, push and release the finished work. -FULL checks every section of the notes first.
 argument-hint: "[-FULL]"
-effort: high
 ---
 
 # /321-AutoPush

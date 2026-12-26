@@ -78,6 +78,13 @@ test("a shared skill has its folder's name, says what it's for, and takes no swi
   }
 });
 
+test("no skill sets an effort or a model", () => {
+  // Either one beats what the user picked, for the rest of the turn and for every skill it starts.
+  const install = { name: "321-Install", text: real("plugin/skills/321-Install/SKILL.md") };
+  const set = [...shared, install].filter(({ text }) => /^(effort|model):/m.test(text.match(/^---\n([\s\S]*?)\n---\n/)[1]));
+  assert.deepEqual(set.map(({ name }) => name), []);
+});
+
 test("the plugin's install skill answers to its plain name", () => {
   // Without the field, Claude Code only knows it as /321_STD:321-Install.
   assert.match(real("plugin/skills/321-Install/SKILL.md"), /^---\nname: 321-Install\n[\s\S]*\n# \/321-Install\n\n\*\*Purpose:\*\* /);

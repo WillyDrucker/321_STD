@@ -2,6 +2,11 @@
 
 **Purpose:** What each version brought, the newest on top, for whoever wants to know what an update changes. The details are in git. `CHANGELOG.md` in this repository is the blank one every project gets.
 
+## 1.0.2
+
+- No skill sets an effort any more. What the user picked for the session holds, and the model decides how much work something needs.
+- `/321-UpdateSync` says that npm may warn, since it only does so on a PC that has an older version.
+
 ## 1.0.1
 
 - `/321` shows every skill's line whole. It cut the one on `/321-DevAudit` off before it got to `-FULL`.

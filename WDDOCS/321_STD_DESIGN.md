@@ -50,6 +50,7 @@ It was measured in December 2026, on real projects and with tests in fresh sessi
 
 - **An old rule in a copy gets followed.** Claude Code loads a `CLAUDE.md` or a `.claude` folder beside any file a session reads, also in a scratch folder. So old texts are kept under names it doesn't look for.
 - **A wish isn't a rule.** A skill that turned every wish into a rule file had 28 of them within months. Now it goes in MEMORY, and a rule needs a reason.
+- **A setting in a skill outlasts the skill.** Four of them asked for an effort of their own. In a session set higher that turned the work down, for the rest of the turn and for every skill they started. So no skill sets an effort or a model. The text says what has to be true at the end, and the model decides how much work that takes.
 - **A backlog fills by itself.** It takes only work the user said yes to, that can start as it stands and says when it's done. Everything else is an idea.
 - **Tools miss what matters most.** A project came out of its audit without a finding while its packages had 104 known holes, two of them critical, and its site showed the framework's logo in the browser tab. So the audit starts with the packages and the framework, not with counting lines.
 - **Compare before you believe.** In that same project a new framework version dropped the space between two words in a few places. The types, the build and the tests were fine. Only the text of every page, before against after, showed it.

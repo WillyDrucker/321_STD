@@ -1,7 +1,6 @@
 ---
 description: List the skills this project has.
 allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/../../../AIDOCS/tools/engine.mjs" skills)
-effort: low
 ---
 
 # /321

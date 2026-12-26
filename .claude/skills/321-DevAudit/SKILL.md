@@ -1,7 +1,6 @@
 ---
 description: Audit the code and docs and put them right. Without a switch, what changed since the last audit. -AUTO goes over the whole project. -FULL overhauls it, file by file.
 argument-hint: "[-AUTO | -FULL]"
-effort: high
 ---
 
 # /321-DevAudit

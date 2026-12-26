@@ -1,7 +1,6 @@
 ---
 description: Bring the notes up to date, so a new session can take over. -FULL checks every section.
 argument-hint: "[-FULL]"
-effort: high
 ---
 
 # /321-Update
