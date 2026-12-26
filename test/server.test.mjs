@@ -78,6 +78,6 @@ test("another program on the port is named and left alone, and a project without
   p.registry((index) => { delete index.server; });
   const { code, out } = await p.engine("server", "start");
   assert.equal(code, 1);
-  assert.match(out, /isn't set up yet[\s\S]*"server": \{ "run": [\s\S]*"runOn": "folderOpen"/);
+  assert.match(out, /No dev server is set up here[\s\S]*"server": \{ "run": [\s\S]*"runOn": "folderOpen"/);
   assert.match((await p.engine("server", "status", "now")).out, /^server takes one of start, stop, restart, status, log, so nothing ran: status now/);
 });

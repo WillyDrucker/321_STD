@@ -25,8 +25,9 @@ const WINDOWS = process.platform === "win32";
 const PIPES = WINDOWS ? "\\\\.\\pipe\\" : `${tmpdir()}/`;
 const PIPE = "321-server-";
 
-const HOW = `This project's dev server isn't set up yet. Add these two, and then start it with this command, so nobody
-loses sight of it. Whatever else starts one here, such as an old .vscode/launch.json, goes.
+const HOW = `No dev server is set up here, and a project without one is fine as it is. If this one has a server, add these
+two, and then start it with this command, so nobody loses sight of it. Whatever else starts one here, such as an
+old .vscode/launch.json, goes.
 
 In ${REGISTRY}, what runs it, and a port no other project has:
 
