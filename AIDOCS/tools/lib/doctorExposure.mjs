@@ -108,7 +108,7 @@ export function runExposureChecks(index) {
   const skip = secretScanSkips(index, skipNotes);
   const checkLine = (rel, line, where) => {
     const label = skip.has(rel) ? null : secretShape(line);
-    if (label) errors.push(`"${rel}" ${where} looks like ${label} - rotate it, and if it was ever committed purge the history, a published secret stays in every clone`);
+    if (label) errors.push(`"${rel}" ${where} looks like ${label} - rotate it, and if it was ever committed purge the history, a published secret stays in every clone. One made up for a test passes with the word example in it`);
   };
   const staged = (rel) => gitOutput(ROOT, ["diff", "--cached", "--name-only", "--", rel]) !== "";
   for (const rel of found.files) {

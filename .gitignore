@@ -3,8 +3,9 @@ TEMP/
 *.tmp
 *.log
 
-# This checkout's own documents, the session handoff and the deploy steps among them
-/WDDOCS/
+# Notes for a session at work on this repo, and what they replaced
+/WDDOCS/SESSION_HANDOFF.md
+/WDDOCS/ARCHIVE/
 AIDOCS/ENV/
 
 # The scripts' record, if one is ever made here

@@ -82,13 +82,13 @@ A project can have one, on a port of its own, that starts when you open the proj
 |---|---|
 | `/321-Update` | Brings the notes up to date, so a new session can take over. `-FULL` checks every section. |
 | `/321-AutoPush` | Updates the notes, runs the checks, commits, pushes and follows the project's release steps. `-FULL` checks every section of the notes first. |
-| `/321-DevAudit` | Splits files that got too long, clears out what's unused or doubled, reads what changed and fixes what's clearly wrong, while everything keeps working as before. `-AUTO` only reports what the tools find. `-FULL` goes on until the whole project is done. |
+| `/321-DevAudit` | Makes the code and the docs lean, consistent and clearly named, on the framework's own standards, while everything keeps working. Alone it takes what changed since the last audit. `-AUTO` goes over the whole project. `-FULL` overhauls it file by file, packages and leftovers included. |
 | `/321-Compact` | Compacts the session at once, with nothing to paste. Needs the plugin below. |
 | `/321-StartWatcher` | Talks with you on a code page you host, while you're away from the PC. `/321-StopWatcher` ends it, and with `-FULL` takes the project off the page. |
 | `/321-UpdateSync` | Brings the project's copy of 321_STD up to date. |
 | `/321-Install` | Puts 321_STD on a project, new or old. Needs the plugin below. |
 
-`/321` lists them all, together with the ones your project added. You can also ask in plain words. The only switches are `-AUTO`, which leaves the work to the tools, and `-FULL`, which goes over everything.
+`/321` lists them all, together with the ones your project added. You can also ask in plain words. There are only two switches. `-FULL` does the whole job, and only the audit has `-AUTO`, for the thorough one in between.
 
 ## Adding your own
 
@@ -121,6 +121,10 @@ It's there in every folder, with or without 321_STD. It adds `/321-Install` and 
 `/321-UpdateSync` brings in new skills, rules and scripts. It runs the same line as an install, which updates a project that has 321_STD already.
 
 `node AIDOCS/tools/engine.mjs help` explains what the scripts can do.
+
+## More
+
+Why it's built this way, where it's going and what each version brought is in [WDDOCS](WDDOCS).
 
 ## License
 
