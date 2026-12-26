@@ -21,7 +21,7 @@ Install from 321done.ai/std as MY_PROJECT
 
 Leave out `as MY_PROJECT` to use the folder's name. With the plugin below, `/321-Install` or `/321-Install MY_PROJECT` does the same.
 
-It works in a new project and in one you already have, where your own files stay as they are. Only the `.gitignore` gets the lines it lacks, so scratch files and secrets stay off git.
+It works in a new project and in one you already have, where your own files stay as they are, with two exceptions. The `.gitignore` gets the lines it lacks, so scratch files and secrets stay off git. And a skill with the name of a shared one, such as `321-Update`, makes room for it, with its old text kept in `TEMP`.
 
 Without an assistant, run this in the project's folder. It's the same on Windows, macOS and Linux, and needs Node 22 or newer:
 
@@ -54,7 +54,9 @@ AIDOCS/
 
 Longer documents go in `WDDOCS/` and scratch files in `TEMP/`, which git ignores. Both folders come with their first file.
 
-A private project keeps all of that in git. In a public one, the notes, the rules and `WDDOCS` stay on your machine, and `doctor` checks that git isn't about to publish them. The install asks the repository's host which one it is, so you don't have to say. If a project changes sides later, run the line from above with `--public` or `--private`.
+A private project keeps all of that in git. In a public one, the notes, the rules and `WDDOCS` stay on your machine, and `doctor` checks that git isn't about to publish them. A rule of your own that's meant for everyone goes in with `git add -f`, and `doctor` leaves that to you.
+
+The install asks the repository's host which one it is, so you don't have to say. On no host yet, it counts as private. If that isn't right, or a project changes sides later, run the line from above with `--public` or `--private`.
 
 ### The notes
 
@@ -70,7 +72,7 @@ Every session reads SESSION and MEMORY first, and opens the others when they're 
 
 ### The shared rules
 
-Short rules and a list of nudges: who may push and when, names, comments, documents, servers, where files go. They're plain files. Claude Code loads the folder by itself, and `AGENTS.md` sends every other AI there. A project has them by having the folder. Delete it and that project goes without them, and no update adds it back. To have them again, copy it from here.
+Short rules and a list of nudges: who may push and when, names, comments, documents, servers, where files go. They're plain files. Claude Code loads the folder by itself, and `AGENTS.md` sends every other AI there. A project has them by having the folder. To go without, delete it and the two lines about it in `AGENTS.md`, and no update adds it back. To have them again, copy both from here.
 
 ### The dev server
 

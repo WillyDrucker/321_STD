@@ -70,8 +70,10 @@ test("a project can go without the shared rules, and no update brings them", asy
   assert.match(p.read("AGENTS.md"), /## Rules\n\n- This project's rules are in \.claude\/rules\. [^\n]*\n\n## Only here/, "the project's own are still named");
   assert.equal(await done(p.from(newer())), "321_STD: NoRules, 0.4.0 -> 9.9.9\ndoctor: everything is in order.\n".replace("0.4.0", JSON.parse(real("package.json")).version));
   assert.ok(!p.has(".claude/rules"));
-  const dropped = await project("Dropped");
+  const dropped = await project("Dropped", { git: true });
   dropped.remove(RULES);
+  dropped.write("AGENTS.md", dropped.read("AGENTS.md").replace(/^- The shared rules are .*\n- If AGENTS\.md or one of .*\n/m, ""));
+  assert.equal(await done(dropped.engine("doctor")), ORDER);
   await done(dropped.from(newer()));
   assert.ok(!dropped.has(RULES));
 });

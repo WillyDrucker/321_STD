@@ -164,8 +164,8 @@ const withoutRules = (agents) => agents.replace(/^- The shared rules are .*\n- I
 async function install(root, { name = basename(root), "no-rules": bare }, asked, dryRun) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) stop(`"${name}" can't be a project's name. Give one with --name: a letter or a digit first, then letters, digits, _ and -.`);
   const seen = asked ?? await whoSees(root);
-  // Off git is the side a note can come back from.
-  const privacy = seen ?? "public";
+  // Off git is the side a note can come back from. On no host yet, nobody else can see it.
+  const privacy = seen === "unhosted" ? "private" : seen ?? "public";
   const open = privacy === "public";
   const plan = planned(root, [], !bare);
   // .gitignore comes first, so git never sees what it keeps out.
@@ -181,6 +181,7 @@ async function install(root, { name = basename(root), "no-rules": bare }, asked,
 
   console.log(`321_STD: ${name}, ${seen === null ? "kept off git for now" : open ? "a public project" : "private"}, at ${VERSION}${dryRun ? ". A dry run, so nothing changed" : ""}`);
   if (seen === null) console.log("  couldn't see whether everyone can see the repository, so git leaves the notes and the rules out. If it's private, run this again with --private");
+  if (seen === "unhosted") console.log("  the repository is on no host yet, so git can take the notes and the rules. If everyone will see it there, run this again with --public before the first commit");
   say("already there, and left as they are", there);
   if (ignore !== null && files[".gitignore"] !== ignore) console.log("  .gitignore: added the lines it lacked, for what stays off git");
   say(`replaced, with the old text in ${folder}`, kept);

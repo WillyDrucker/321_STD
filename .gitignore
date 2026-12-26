@@ -3,9 +3,9 @@ TEMP/
 *.tmp
 *.log
 
-# Notes for a session at work on this repo, and what they replaced
-/WDDOCS/SESSION_HANDOFF.md
-/WDDOCS/ARCHIVE/
+# All of WDDOCS but its public documents, such as notes for a session at work on this repo
+/WDDOCS/*
+!/WDDOCS/321_STD_*.md
 AIDOCS/ENV/
 
 # The scripts' record, if one is ever made here

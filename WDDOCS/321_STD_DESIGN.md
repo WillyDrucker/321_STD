@@ -14,7 +14,7 @@ A person builds with an AI. The AI is quick, thorough and forgets everything whe
 - **Shared and own are apart.** What's shared is the same in every project, and an update replaces it. A project adds its own next to it, and no update touches that.
 - **Nothing runs on the side.** No hook records a session while it works. An update reads the conversation Claude Code keeps anyway.
 - **Scripts count, the AI judges.** A script finds in seconds what nobody should have to read for. Whether it matters is not the script's call.
-- **It never publishes by accident.** The install finds out whether everyone can see a repository. If it can't tell, git leaves the notes out.
+- **It never publishes by accident.** The install finds out whether everyone can see a repository. If it can't tell, git leaves the notes out. A repository that's on no host yet counts as private, and the install says so.
 
 ## The parts
 

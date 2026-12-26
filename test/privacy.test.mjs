@@ -20,9 +20,9 @@ test("whether everyone can see a repository is asked without a sign-in, and only
   const asked = [];
   let answer = () => new Response("", { headers: { "content-type": OPEN } });
   t.mock.method(globalThis, "fetch", async (url) => { asked.push(url); return answer(); });
-  assert.equal(await whoSees(p.root), "private");
+  assert.equal(await whoSees(p.root), "unhosted");
   p.git("remote", "add", "origin", p.base);
-  assert.equal(await whoSees(p.root), "private");
+  assert.equal(await whoSees(p.root), "unhosted");
   assert.deepEqual(asked, []);
   for (const remote of ["https://github.com/o/r.git", "https://name:secret@github.com/o/r.git", "git@github.com:o/r.git", "ssh://git@github.com:22/o/r.git"]) {
     p.git("remote", "set-url", "origin", remote);
@@ -53,7 +53,8 @@ test("a new project is what its repository is, unless the line says otherwise", 
   assert.deepEqual([shown.gated, shown.privacy], [true, "public"]);
   assert.deepEqual([hidden.gated, hidden.privacy], [false, "private"]);
   assert.match(unsure.out, /^321_STD: Unsure, kept off git for now, at [^\n]*\n {2}couldn't see whether everyone can see the repository, so git leaves the notes and the rules out\./);
-  assert.ok(![shown.out, hidden.out].some((out) => out.includes("couldn't see")));
+  assert.ok(![shown.out, hidden.out].some((out) => /couldn't see|on no host/.test(out)));
+  assert.match(p.installed, /^321_STD: Base, private, at [^\n]*\n {2}the repository is on no host yet, so git can take the notes and the rules\. [^\n]*--public before the first commit\n/);
 });
 
 test("a private project keeps its notes and rules in git, and scratch, keys and this PC's files out", async () => {
