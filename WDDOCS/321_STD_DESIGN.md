@@ -42,6 +42,8 @@ It was measured in December 2026, on real projects and with tests in fresh sessi
 
 **300 lines is a sign, not a limit.** A current model edits a longer file as well as a short one. But a file that grew past it has usually taken on a second purpose. So it's a nudge while building, and the audit cuts it where each part has a purpose of its own.
 
+**An audit that compares finds what tools don't.** On a copy of a small website, a fresh session with `/321-DevAudit -AUTO` took 11 minutes. From its pictures it found two pages that looked broken, and no tool had named either. From reading it found a script that could have published an internal note.
+
 ## What broke, and what it taught
 
 - **An old rule in a copy gets followed.** Claude Code loads a `CLAUDE.md` or a `.claude` folder beside any file a session reads, also in a scratch folder. So old texts are kept under names it doesn't look for.
