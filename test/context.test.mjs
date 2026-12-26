@@ -101,7 +101,7 @@ test("context reads what was typed and picked, and nothing Claude Code added", a
     line(52, { type: "user", toolUseResult: { answers: { "Which color?": "Blue" } }, message: { content: [{ type: "tool_result", content: "x" }] } }),
     typed(53, "<command-message>321-Update is running</command-message>\n<command-name>/321-Update</command-name>\n<command-args>-FULL</command-args>"),
     typed(53.5, "The page shows <command-name>demo</command-name>, so leave it"),
-    typed(54, `start ${words(500)} end`),
+    typed(54, `start ${words(1500)} end`),
     line(55, { type: "user", origin: { kind: "task-notification" }, message: { content: "a program's message" } }),
     line(56, { type: "assistant", message: { stop_reason: "tool_use", content: [{ type: "text", text: "a step on the way" }] } }),
     typed(57, "a helper's own talk", { isSidechain: true }),
@@ -115,7 +115,7 @@ test("context reads what was typed and picked, and nothing Claude Code added", a
     ].map(([fields, content]) => line(58, { type: "user", message: { role: "user", content }, ...fields })),
   ]);
   const out = await context("own");
-  for (const there of ["USER: look at this", "USER: typed while it worked", "Which color?\nAnswer: Blue", "USER: /321-Update -FULL", "USER: The page shows <command-name>demo</command-name>, so leave it", "[... 202 words left out ...]", "USER: sent by a program that drives the session"]) assert.ok(out.includes(there), there);
+  for (const there of ["USER: look at this", "USER: typed while it worked", "Which color?\nAnswer: Blue", "USER: /321-Update -FULL", "USER: The page shows <command-name>demo</command-name>, so leave it", "[... 502 words left out ...]", "USER: sent by a program that drives the session"]) assert.ok(out.includes(there), there);
   assert.match(out, /start word[\s\S]* end\n/);
   for (const gone of ["secret path", "a program's message", "a step on the way", "a helper's own talk", "the text of a skill", "a compaction's summary", "/model", "the model is set", "interrupted"]) assert.ok(!out.includes(gone), gone);
 });

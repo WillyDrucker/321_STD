@@ -3,19 +3,63 @@
 
 import assert from "node:assert/strict";
 import { chmodSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
+import { whoSees } from "../setup/privacy.mjs";
 import { newer, project, REGISTRY, RULES } from "./lib/project.mjs";
 
 const ORDER = "doctor: everything is in order.\n";
 const done = async (running) => { const { code, out } = await running; assert.equal(code, 0, out); return out; };
 const END = "# Privacy gate - END\n";
+// What a host tells someone who may clone.
+const OPEN = "application/x-git-upload-pack-advertisement";
+
+test("whether everyone can see a repository is asked without a sign-in, and only of a host it's on", async (t) => {
+  const p = await project("Seen", { git: true });
+  const asked = [];
+  let answer = () => new Response("", { headers: { "content-type": OPEN } });
+  t.mock.method(globalThis, "fetch", async (url) => { asked.push(url); return answer(); });
+  assert.equal(await whoSees(p.root), "private");
+  p.git("remote", "add", "origin", p.base);
+  assert.equal(await whoSees(p.root), "private");
+  assert.deepEqual(asked, []);
+  for (const remote of ["https://github.com/o/r.git", "https://name:secret@github.com/o/r.git", "git@github.com:o/r.git", "ssh://git@github.com:22/o/r.git"]) {
+    p.git("remote", "set-url", "origin", remote);
+    assert.equal(await whoSees(p.root), "public", remote);
+    assert.equal(asked.pop(), "https://github.com/o/r.git/info/refs?service=git-upload-pack", remote);
+  }
+  const says = (status, type = "text/plain") => () => new Response("", { status, headers: { "content-type": type } });
+  for (const [reply, seen] of [[says(401), "private"], [says(404), "private"], [says(200, "text/html"), null], [says(503), null], [() => { throw new TypeError("offline"); }, null]]) {
+    answer = reply;
+    assert.equal(await whoSees(p.root), seen);
+  }
+});
+
+test("a new project is what its repository is, unless the line says otherwise", async () => {
+  const p = await project("Base");
+  const install = async (name, reply, ...args) => {
+    const root = join(p.base, name);
+    p.git("init", "-q", root);
+    p.git("-C", root, "remote", "add", "origin", "https://github.com/o/r.git");
+    p.env.NODE_OPTIONS = `--import=data:text/javascript,${encodeURIComponent(`globalThis.fetch=async()=>${reply}`)}`;
+    const out = await done(p.setupAt(root, ...args));
+    return { out, gated: p.read(`../${name}/.gitignore`).includes(END), privacy: JSON.parse(p.read(`../${name}/${REGISTRY}`)).privacy };
+  };
+  const open = `new Response("",{headers:{"content-type":"${OPEN}"}})`;
+  const [shown, hidden, unsure] = [await install("Shown", open), await install("Hidden", open, "--private"), await install("Unsure", "{throw new TypeError()}")];
+  assert.match(shown.out, /^321_STD: Shown, a public project, at /);
+  assert.deepEqual([shown.gated, shown.privacy], [true, "public"]);
+  assert.deepEqual([hidden.gated, hidden.privacy], [false, "private"]);
+  assert.match(unsure.out, /^321_STD: Unsure, private, at [^\n]*\n {2}couldn't see whether the repository is public\. If it is, run this again with --public /);
+  assert.ok(![shown.out, hidden.out].some((out) => out.includes("couldn't see")));
+});
 
 test("a private project keeps its notes and rules in git, and scratch, keys and this PC's files out", async () => {
   const p = await project("Private", { git: true });
   const ignored = (rel) => { try { p.git("check-ignore", "-q", "--no-index", rel); return true; } catch { return false; } };
-  for (const rel of ["AIDOCS/Private_SESSION.md", `${RULES}/CODE.md`, "AIDOCS/ENV/Private_ENV_DEV.md", "WDDOCS/DESIGN.md"]) assert.ok(!ignored(rel), rel);
-  for (const rel of ["TEMP/x.txt", "AIDOCS/ENV/Private_ENV_CODE.md", "AIDOCS/ENV/site.key", "AIDOCS/tools/state.json", "WDDOCS/RELEASES/x.md", "WDDOCS/SESSION_HANDOFF.md", ".env", ".mcp.json"]) assert.ok(ignored(rel), rel);
+  for (const rel of ["AIDOCS/Private_SESSION.md", `${RULES}/CODE.md`, "AIDOCS/ENV/Private_ENV_DEV.md", "WDDOCS/DESIGN.md", ".vscode/tasks.json"]) assert.ok(!ignored(rel), rel);
+  for (const rel of ["TEMP/x.txt", "AIDOCS/ENV/Private_ENV_CODE.md", "AIDOCS/ENV/site.key", "AIDOCS/tools/state.json", "WDDOCS/RELEASES/x.md", "WDDOCS/SESSION_HANDOFF.md", ".env", ".mcp.json", ".vscode/settings.json"]) assert.ok(ignored(rel), rel);
   assert.match(await done(p.setup("--private")), /^321_STD: Private is private already\. Git can take the notes, the rules and WDDOCS\. /);
 });
 
@@ -121,9 +165,9 @@ test("doctor stops a public project without the gate, and only warns a private o
 
 test("an install adds the gate to a .gitignore that's there, and an update brings an older gate up to date", async () => {
   const p = await project("Gate", { args: ["--public"], existing: { ".gitignore": "ours/\r\n" } });
-  assert.match(p.installed, /\.gitignore: added the lines that keep the notes off git/);
+  assert.match(p.installed, /\.gitignore: added the lines it lacked/);
   const whole = p.read(".gitignore");
-  assert.match(whole, /^ours\/\r\n\r\n# Privacy gate \(public\) - BEGIN[^\n]*\r\n[\s\S]*# Privacy gate - END\r\n$/);
+  assert.match(whole, /^ours\/\r\n\r\n# What 321_STD keeps on this PC\r\nTEMP\/\r\n[\s\S]*\r\n\r\n# Privacy gate \(public\) - BEGIN[^\n]*\r\n[\s\S]*# Privacy gate - END\r\n$/);
   assert.doesNotMatch(whole, /[^\r]\n/);
   // The first line as 0.4.0 wrote it.
   const older = whole.replace(/(# Privacy gate \(public\) - BEGIN)[^\r]*/, "$1. Managed by `engine.mjs privacy`. Do not edit between the markers.").replace("AIDOCS/*\r\n", "AIDOCS/*_SESSION.md\r\n");

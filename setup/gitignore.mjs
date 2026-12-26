@@ -1,4 +1,4 @@
-// gitignore.mjs - the .gitignore a new project gets. Scratch, secrets and this PC's own files are ignored
+// gitignore.mjs - what a project's .gitignore gets. Scratch, secrets and this PC's own files are ignored
 // everywhere. The project's notes, rules and documents are kept off git only by the public gate, a block
 // between two marked lines, so the project's own lines around it are never touched.
 
@@ -6,10 +6,9 @@ import { GATE } from "../AIDOCS/tools/lib/paths.mjs";
 
 const GATE_END = "# Privacy gate - END";
 
-const COMMON = `# Scratch
+// What stays on this PC in every project.
+const LOCAL = `# Scratch
 TEMP/
-*.tmp
-*.log
 
 # An ENV doc never holds a secret, so a key dropped into the folder stays off git, and so does the code
 # page's doc, which names paths on this PC.
@@ -29,13 +28,29 @@ AIDOCS/tools/state.json
 /WDDOCS/RELEASES/
 /WDDOCS/SESSION_HANDOFF*.md
 
+# Secrets
+.env
+.env.local
+.env.*.local
+
+# Settings with paths, addresses or tokens of this PC
+.mcp.json
+.claude/settings.local.json
+`;
+
+// What a new project gets on top. One that was there has its own way with these.
+const USUAL = `# What tools leave behind
+*.tmp
+*.log
+
 # OS
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# Editors
-.vscode/
+# Editors, but for the task that starts the dev server
+.vscode/*
+!.vscode/tasks.json
 .idea/
 *.swp
 *~
@@ -45,15 +60,6 @@ node_modules/
 npm-debug.log*
 pnpm-debug.log*
 .pnpm-store/
-
-# Secrets
-.env
-.env.local
-.env.*.local
-
-# Settings with paths, addresses or tokens of this PC
-.mcp.json
-.claude/settings.local.json
 
 # Build artifacts
 dist/
@@ -72,7 +78,19 @@ AIDOCS/*
 /TEMP/
 ${GATE_END}`;
 
-export const buildGitignore = (mode) => (mode === "public" ? `${COMMON}\n${PUBLIC_LINES}\n` : COMMON);
+// The project's own .gitignore with the lines it lacks of the first list, at its end.
+function withLocal(text) {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const there = text.split(/\r?\n/).map((line) => line.trim());
+  const lacks = LOCAL.split("\n").filter((line) => line !== "" && !line.startsWith("#") && !there.includes(line));
+  if (lacks.length === 0) return text;
+  return [...(text.trim() ? [text.trimEnd(), ""] : []), "# What 321_STD keeps on this PC", ...lacks, ""].join(eol);
+}
+
+export function buildGitignore(mode, own = null) {
+  const text = own === null ? `${LOCAL}\n${USUAL}` : withLocal(own);
+  return mode === "public" ? applyPrivacy(text, mode) : text;
+}
 
 // An existing .gitignore with the gate laid or taken out for a mode. A gate that's there is replaced
 // where it stands, so the project's own lines keep their order and their line endings. Without one

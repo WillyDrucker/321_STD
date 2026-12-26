@@ -1,6 +1,6 @@
-// privacy.mjs - turns a project public or private: the setting in its registry, the gate in .gitignore, and
-// what git still tracks that's private now. An update brings a public project's gate up to date through
-// here. A project holds none of this, since it needs it once in its life at most.
+// privacy.mjs - whether everyone can see a project's repository, and turning the project public or private:
+// the setting in its registry, the gate in .gitignore, and what git still tracks that's private now. A
+// project holds none of this, since it needs it once in its life at most.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,6 +14,28 @@ const MEANS = {
   public: "Git leaves the notes, the rules and WDDOCS on this PC.",
   private: "Git can take the notes, the rules and WDDOCS. `git add` the ones you want in the repository.",
 };
+
+// The repository's place on the web, without a name or password in it, or "" if it has none.
+function webAddress(remote) {
+  try {
+    // git@host:owner/repo is git's own short form and no address by itself.
+    const { hostname, pathname } = new URL(remote.replace(/^[^/@]+@([^/:]+):/, "ssh://$1/"));
+    return hostname && `https://${hostname}${pathname}`;
+  } catch { return ""; }
+}
+
+// Asks the host the way a stranger would who wants to clone it, so no sign-in of this PC can color the
+// answer: "public", "private", or null when the host doesn't say. On no host yet, a project is private.
+export async function whoSees(root) {
+  const address = webAddress(gitOutput(root, ["ls-remote", "--get-url"]).trim());
+  if (address === "") return "private";
+  try {
+    const { status, headers, body } = await fetch(`${address}/info/refs?service=git-upload-pack`, { signal: AbortSignal.timeout(5000) });
+    await body?.cancel();
+    if (headers.get("content-type")?.includes("git-upload-pack")) return "public";
+    return [401, 403, 404].includes(status) ? "private" : null;
+  } catch { return null; }
+}
 
 // Gives the registry with the setting it has after this.
 export function setPrivacy(index, root, to, dryRun) {

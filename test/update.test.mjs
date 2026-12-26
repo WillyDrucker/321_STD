@@ -76,6 +76,7 @@ test("new text keeps to its limits, and older text is left alone", async () => {
   await refuses(/Current State is 501 words long, and the limit is 500/);
   session([`- [+] ${HEADLINE}`], words(500));
   await passes("a page of 500 words");
+  for (const limit of ["500 words at most", "60 words at most", "150 at most"]) assert.ok(p.read(".claude/skills/321-Update/SKILL.md").includes(limit), `the skill says ${limit}`);
   session(["- [+] A new headline", `- [+] ${HEADLINE}`]);
   entries([["A new headline", words(151)], [HEADLINE, "Cookies."]]);
   await refuses(/is 151 words long, and the limit is 150/);

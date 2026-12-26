@@ -1,19 +1,20 @@
-// scan.mjs - what a script can measure for an audit, backing the `scan` command: long files, long
-// comments, doc links that lead nowhere, damaged text and identical files. It counts and lists, and
-// never judges, so it always exits 0. Unused code is knip's to find, which the audit runs itself.
+// scan.mjs - what a script can find for an audit, backing the `scan` command, so nobody reads a file for it.
+// It goes through every file somebody wrote, leaves out what the audit file has settled, and lists the
+// rest in two groups. It never judges, so it always exits 0.
 
 import { lstatSync, readdirSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join } from "node:path";
 
-import { filesMatching, ignoredPaths, publishableFiles } from "./git.mjs";
-import { outsideCode } from "./markdown.mjs";
-import { readText, ROOT, sharedFolders } from "./paths.mjs";
+import { filesMatching, publishableFiles } from "./git.mjs";
+import { findSectionBounds } from "./markdown.mjs";
+import { TO_LOOK_AT, TO_SETTLE } from "./measures.mjs";
+import { notePath, readNote, readText, ROOT, sharedFolders } from "./paths.mjs";
 
-const LONG_FILE = 300;
-const LONG_COMMENT = 4;
 const MAX_BYTES = 1 << 20;
+// The most rows a measure prints. The next run brings the rest, once these are gone.
+const ROWS = 40;
 
-// Generated or migration data, which no one writes by hand.
+// Generated data, which no one writes by hand.
 const EXEMPT = ["**/package-lock.json", "**/pnpm-lock.yaml", "**/yarn.lock", "**/*.min.*", "**/*.map"];
 const WALK_SKIP = new Set([".git", "node_modules", "TEMP", "dist", "build", "out"]);
 // A file whose opening comment claims a tool wrote it (worker types, a generated client) is no
@@ -49,106 +50,43 @@ function authoredFiles(passedOver) {
   return { listed, files };
 }
 
-function longFiles(files) {
-  return files.map((f) => ({ rel: f.rel, n: f.lines.length - (f.text.endsWith("\n") ? 1 : 0) })).filter((f) => f.n >= LONG_FILE)
-    .sort((a, b) => b.n - a.n).map((f) => `${String(f.n).padStart(5)} ${f.rel}`);
-}
-
-// Runs of comment-only lines, a block comment as one run, as [first line, length].
-function commentRuns(lines, marker) {
-  const runs = [];
-  let start = -1, block = -1;
-  lines.forEach((line, i) => {
-    const t = line.trim();
-    if (block >= 0) { if (t.includes("*/")) { runs.push([block + 1, i - block + 1]); block = -1; } return; }
-    if (marker === "//" && t.startsWith("/*") && !t.includes("*/")) { block = i; return; }
-    const comment = t.startsWith(marker) && !(i === 0 && t.startsWith("#!"));
-    if (comment && start < 0) start = i;
-    if (!comment && start >= 0) { runs.push([start + 1, i - start]); start = -1; }
-  });
-  if (start >= 0) runs.push([start + 1, lines.length - start]);
-  return runs;
-}
-
-function longComments(files) {
-  const markerOf = (rel) => (/\.(m?[jt]s|c[jt]s|[jt]sx)$/.test(rel) ? "//" : /\.(sh|ps1|py)$/.test(rel) ? "#" : null);
-  return files.filter((f) => markerOf(f.rel)).flatMap((f) => commentRuns(f.lines, markerOf(f.rel)).filter(([, n]) => n > LONG_COMMENT).map(([at, n]) => `${f.rel}:${at} (${n} lines)`));
-}
-
-// A changelog or an archive names files as they were.
-const HISTORY = /(^|\/)(?:CHANGELOG\.md$|(?:[^/]+_)?ARCHIVE(?:\/|\.md$))/;
-
-// The files a line of a doc in the folder `here` names, each as the places it could be in. A path in
-// backticks counts when its first folder is in this tree. A bare name there never does, since nearly all
-// of them are examples or files a program writes.
-function namedIn(line, here, known) {
-  const paths = [...line.matchAll(/`([^`\s]+)`/g)].map(([, code]) => code.replace(/^\.\//, "").replace(/\/$/, ""));
-  const inTree = (path) => { const top = path.slice(0, path.indexOf("/")); return top !== "TEMP" && (known.has(top) || known.has(here + top)); };
-  // A link goes from the doc's own folder. An address, a heading, a page of a site and what's outside the
-  // project are no files here.
-  const links = [...line.replace(/`[^`]*`/g, "").matchAll(/\]\((?![a-z][a-z\d+.-]*:|[#/<])([^)\s#?]+)/gi)].map(([, to]) => posix.join(here, to.replaceAll("%20", " ")).replace(/\/$/, ""));
-  return [
-    ...paths.filter((path) => /^\.?[A-Za-z0-9_][A-Za-z0-9_.-]*\/[A-Za-z0-9_.\-/]*$/.test(path) && inTree(path)).map((path) => [path, here + path]),
-    ...links.filter((path) => !/^\.\.?(?:\/|$)/.test(path)).map((path) => [path]),
-  ];
-}
-
-// What a doc names or links to that no listed file, folder or ignored path carries.
-function deadLinks(files, listed) {
-  const known = new Set(listed);
-  for (const rel of listed) for (let d = rel; d.includes("/");) { d = d.slice(0, d.lastIndexOf("/")); known.add(d); }
-  const misses = [];
-  for (const f of files.filter((x) => x.rel.endsWith(".md") && !HISTORY.test(x.rel))) {
-    const here = f.rel.slice(0, f.rel.lastIndexOf("/") + 1);
-    outsideCode(f.lines).forEach((line, i) => {
-      for (const places of namedIn(line, here, known)) if (!places.some((path) => known.has(path))) misses.push({ at: `${f.rel}:${i + 1}`, places });
-    });
-  }
-  // An ignored file is a runtime one, there or not, so a probe of each place settles it.
-  const ignored = ignoredPaths(ROOT, [...new Set(misses.flatMap(({ places }) => places.flatMap((path) => [path, `${path}/.probe`])))]);
-  return misses.filter(({ places }) => !places.some((path) => ignored.has(path) || ignored.has(`${path}/.probe`))).map(({ at, places }) => `${at} ${places[0]}`);
-}
-
-const ch = (...codes) => String.fromCharCode(...codes);
-// UTF-8 read as latin-1 and written back, and the replacement character.
-const DAMAGED = new RegExp(`${ch(0xC3)}[${ch(0x80)}-${ch(0xBF)}]|${ch(0xE2, 0x20AC)}|${ch(0xC2)}[${ch(0xA0)}-${ch(0xBF)}]|${ch(0xFFFD)}`);
-const BOM = ch(0xFEFF);
-
-function damagedText(files) {
-  return files.filter((f) => f.text.startsWith(BOM) || DAMAGED.test(f.text)).map((f) => `${f.rel}: ${f.text.startsWith(BOM) ? "a byte-order mark" : "damaged characters"}`);
-}
-
-function identicalFiles(files) {
-  const first = new Map();
-  const rows = [];
-  for (const f of files) {
-    if (!f.text.trim()) continue;
-    if (first.has(f.text)) rows.push(`${first.get(f.text)} = ${f.rel}`);
-    else first.set(f.text, f.rel);
-  }
-  return rows;
-}
-
-const MEASURES = {
-  [`files of ${LONG_FILE} lines or more`]: longFiles,
-  [`comments longer than ${LONG_COMMENT} lines`]: longComments,
-  "doc links that lead nowhere": deadLinks,
-  "files with damaged text": damagedText,
-  "identical files": identicalFiles,
-};
-
-// What each measure finds, by its name.
+// What each measure finds, in its group.
 export function measured(passedOver) {
   const { listed, files } = authoredFiles(passedOver);
-  return { count: files.length, found: Object.entries(MEASURES).map(([name, measure]) => [name, measure(files, listed)]) };
+  const found = (measures) => Object.entries(measures).map(([name, [about, measure]]) => ({ name, about, rows: measure(files, listed) }));
+  return { count: files.length, toSettle: found(TO_SETTLE), toLookAt: found(TO_LOOK_AT) };
+}
+
+// What the audit file has settled for a measure, as a yes or no for a path. A bullet there counts when it
+// has the measure's name, and it covers each file, folder or glob it has in backticks.
+function settledFor(index) {
+  const lines = (readNote(index, "DEV-AUDIT") ?? "").split(/\r?\n/);
+  const at = findSectionBounds(lines, "Settled exceptions");
+  const bullets = at ? lines.slice(at.startIdx, at.endIdx).filter((line) => /^\s*[-*] /.test(line)) : [];
+  return (name) => {
+    const paths = bullets.filter((line) => line.toLowerCase().includes(name)).flatMap((line) => [...line.matchAll(/`([^`]+)`/g)].map(([, path]) => path));
+    const covered = paths.length > 0 ? filesMatching(ROOT, paths.map((path) => (path.endsWith("/") ? `${path}**` : path))) : null;
+    return (rel) => paths.includes(rel) || covered?.has(rel) === true;
+  };
+}
+
+function printGroup(heading, measures, settled) {
+  console.log(`\n${heading}`);
+  for (const { name, about, rows: all } of measures) {
+    const isSettled = settled(name);
+    const rows = all.filter(({ rel }) => !isSettled(rel));
+    const left = all.length - rows.length;
+    console.log(`${name}: ${rows.length}${left > 0 ? `, and ${left} settled` : ""} (${about})`);
+    for (const { rel, text } of rows.slice(0, ROWS)) console.log(`  ${[rel, text].filter(Boolean).join("  ")}`);
+    if (rows.length > ROWS) console.log(`  and ${rows.length - ROWS} more, once these are gone`);
+  }
 }
 
 // The shared files are 321_STD's to audit.
 export function cmdScan(index) {
-  const { count, found } = measured(sharedFolders(index));
+  const { count, toSettle, toLookAt } = measured(sharedFolders(index));
+  const settled = settledFor(index);
   console.log(`scan: ${index.project_name}, ${count} files written by hand, the shared ones from 321_STD left out`);
-  for (const [name, rows] of found) {
-    console.log(`${name}: ${rows.length}`);
-    for (const row of rows) console.log(`  ${row}`);
-  }
+  printGroup(`To put right, or to settle in ${notePath(index, "DEV-AUDIT")}`, toSettle, settled);
+  printGroup("To look at, since some of it belongs there", toLookAt, settled);
 }

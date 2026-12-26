@@ -12,8 +12,8 @@ import { shorten, wordCount } from "./text.mjs";
 const CHUNK_BYTES = 4 << 20;
 // A PC's clock can be set back, so an entry can sit a little out of order.
 const SLACK_MS = 60 * 60_000;
-// A pasted log or file counts for its opening and its end.
-const MESSAGE_WORDS = 300;
+// What people type stays whole. A pasted log or file counts for its opening and its end.
+const MESSAGE_WORDS = 1000;
 // Past this the closing answers get cut. The longest stretch between two updates so far came to about as much.
 const ALL_WORDS = 50_000;
 

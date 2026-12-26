@@ -13,17 +13,19 @@ import { gitExit, idsIn, idsOnDisk } from "./AIDOCS/tools/lib/git.mjs";
 import { canonicalPath, inPlace, readJSON, REGISTRY, ROOT as SOURCE, RULES, saveIndex, sharedFolders, SKILLS, STATE, TOOLS } from "./AIDOCS/tools/lib/paths.mjs";
 import { changedHere } from "./AIDOCS/tools/lib/shared.mjs";
 import { fileStamp } from "./AIDOCS/tools/lib/text.mjs";
-import { applyPrivacy, buildGitignore } from "./setup/gitignore.mjs";
-import { refreshGate, setPrivacy } from "./setup/privacy.mjs";
+import { buildGitignore } from "./setup/gitignore.mjs";
+import { refreshGate, setPrivacy, whoSees } from "./setup/privacy.mjs";
 
 const USAGE = `npx --yes --allow-git=root github:WillyDrucker/321_STD [folder] [options]
 
 Puts 321_STD into a project's folder, the current one if none is named. A project that has it is
 brought up to date.
 
-  --public       the repository is public, so the notes and the rules stay off git
-  --private      it isn't, or not any more. A new project is private without this
+  --public       the notes and the rules stay off git, because everyone can see the repository
+  --private      git can take them
   --dry-run      only say what would change
+
+Without the first two, a new project is what its repository is, and an update changes nothing about it.
 
 Only for a new project:
 
@@ -150,15 +152,17 @@ function update(root, privacy, dryRun) {
 }
 
 // AGENTS.md says where the shared rules are. In a project without them it only names the project's own.
-const withoutRules = (agents) => agents.replace(/^- The shared rules are .*\n- If AGENTS\.md and a shared rule .*$/m, "- This project's rules are in .claude/rules. Claude loads them by itself, any other AI reads them first.");
+const withoutRules = (agents) => agents.replace(/^- The shared rules are .*\n- If AGENTS\.md or one of .*$/m, "- This project's rules are in .claude/rules. Claude loads them by itself, any other AI reads them first.");
 
 // A project gets every file it doesn't have. What's there already stays, except under a shared name.
-function install(root, { name = basename(root), "no-rules": bare }, open, dryRun) {
+async function install(root, { name = basename(root), "no-rules": bare }, asked, dryRun) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) stop(`"${name}" can't be a project's name. Give one with --name: a letter or a digit first, then letters, digits, _ and -.`);
+  const privacy = asked ?? await whoSees(root);
+  const open = privacy === "public";
   const plan = planned(root, [], !bare);
   // .gitignore comes first, so git never sees what it keeps out.
   const ignore = existsSync(join(root, ".gitignore")) ? readFileSync(join(root, ".gitignore"), "utf8") : null;
-  const files = { ".gitignore": ignore === null ? buildGitignore(open ? "public" : "private") : open ? applyPrivacy(ignore, "public") : ignore };
+  const files = { ".gitignore": buildGitignore(privacy, ignore) };
   for (const file of ["AGENTS.md", "CLAUDE.md", "CHANGELOG.md", ...readdirSync(join(SOURCE, "AIDOCS")).filter((entry) => entry.startsWith(`${TEMPLATE}_`)).map((entry) => `AIDOCS/${entry}`)]) {
     const text = readFileSync(join(SOURCE, file), "utf8");
     files[file.replace(TEMPLATE, name)] = (file === "AGENTS.md" && bare ? withoutRules(text) : text).replaceAll(TEMPLATE, name);
@@ -168,8 +172,9 @@ function install(root, { name = basename(root), "no-rules": bare }, open, dryRun
   const folder = freshFolder(root);
 
   console.log(`321_STD: ${name}, ${open ? "a public project" : "private"}, at ${VERSION}${dryRun ? ". A dry run, so nothing changed" : ""}`);
+  if (privacy === null) console.log("  couldn't see whether the repository is public. If it is, run this again with --public before the next commit");
   say("already there, and left as they are", there);
-  if (ignore !== null && files[".gitignore"] !== ignore) console.log("  .gitignore: added the lines that keep the notes off git");
+  if (ignore !== null && files[".gitignore"] !== ignore) console.log("  .gitignore: added the lines it lacked, for what stays off git");
   say(`replaced, with the old text in ${folder}`, kept);
   if (dryRun) return;
 
@@ -188,7 +193,7 @@ function projectAbove(folder) {
   return above === folder ? null : existsSync(join(above, REGISTRY)) ? above : projectAbove(above);
 }
 
-function main() {
+async function main() {
   let options, folders;
   try {
     ({ values: options, positionals: folders } = parseArgs({ allowPositionals: true, options: { name: { type: "string" }, public: { type: "boolean" }, private: { type: "boolean" }, "no-rules": { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" } } }));
@@ -208,7 +213,7 @@ function main() {
     // A shell that happens to stand in a subfolder would get a second one there.
     const above = folders.length === 0 ? projectAbove(root) : null;
     if (above) stop(`this folder is part of ${above}, which has 321_STD. Run this there. If this folder is a project of its own, name it.`);
-    install(root, options, privacy === "public", dryRun);
+    await install(root, options, privacy, dryRun);
     return;
   }
   const misplaced = ONLY_NEW.find((name) => options[name] !== undefined);
@@ -216,4 +221,4 @@ function main() {
   update(root, privacy, dryRun);
 }
 
-try { main(); } catch (e) { stop(`${e.message}. If anything changed already, running this again finishes it.`); }
+try { await main(); } catch (e) { stop(`${e.message}. If anything changed already, running this again finishes it.`); }

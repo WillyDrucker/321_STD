@@ -12,9 +12,9 @@ test("it publishes no secret, nothing private and nobody's folder", () => {
   assert.deepEqual([errors, warns], [{ Exposure: [] }, { "Machine paths": [], "Left out of git": [] }]);
 });
 
-test("its files are short, whole and point to what's there", () => {
-  const { count, found } = measured([]);
+test("an audit has nothing to say about it", () => {
+  const { count, toSettle, toLookAt } = measured([]);
   assert.ok(count > 50, `${count} files`);
-  // MY_PROJECT stands for the reader's own.
-  for (const [name, rows] of found) assert.deepEqual(rows.filter((row) => !row.includes("MY_PROJECT_")), [], name);
+  // MY_PROJECT stands for the reader's own, and a test may hold what the scan looks for.
+  for (const { name, rows } of [...toSettle, ...toLookAt]) assert.deepEqual(rows.filter(({ rel, text }) => !text.includes("MY_PROJECT_") && !rel.startsWith("test/")), [], name);
 });

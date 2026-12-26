@@ -44,12 +44,18 @@ test("a new project gets every file, with its name in each, and a repository", a
   assert.match(await done(p.setup("--dry-run")), /^321_STD: 321New is up to date, at \S+\n$/);
 });
 
-test("a project that was there keeps its files, and gets the ones it lacks", async () => {
-  const ours = { "AGENTS.md": "# Ours\n", ".gitignore": "ours/\n", "README.md": "# Ours\n", ...OWN };
-  const p = await project("Already", { existing: { ...ours, [`${SKILLS}/321-Update/SKILL.md`]: "Update our own app.\n", [`${RULES}/OLD.md`]: "# Old\n" } });
+test("a project that was there keeps its files, and gets the ones and the ignored lines it lacks", async () => {
+  const ours = { "AGENTS.md": "# Ours\n", "README.md": "# Ours\n", ...OWN };
+  const p = await project("Already", { existing: { ...ours, ".gitignore": ".env\nTEMP/\nours/", [`${SKILLS}/321-Update/SKILL.md`]: "Update our own app.\n", [`${RULES}/OLD.md`]: "# Old\n" } });
   for (const [rel, text] of Object.entries(ours)) assert.equal(p.read(rel), text, rel);
   assert.ok(p.has("MEMORY") && !p.has(".git"), "a folder with files in it gets no repository");
-  assert.match(p.installed, /already there, and left as they are: \.gitignore, AGENTS\.md\n/);
+  assert.match(p.installed, /already there, and left as they are: AGENTS\.md\n {2}\.gitignore: added the lines it lacked/);
+  const ignored = p.read(".gitignore").split("\n");
+  assert.deepEqual(ignored.slice(0, 6), [".env", "TEMP/", "ours/", "", "# What 321_STD keeps on this PC", "AIDOCS/ENV/**/*.key"]);
+  assert.deepEqual([".env", "TEMP/", ".mcp.json", "node_modules/", ""].map((line) => ignored.filter((one) => one === line).length), [1, 1, 1, 0, 2]);
+  p.git("init", "-q");
+  for (const rel of [".mcp.json", "TEMP/x.txt", "AIDOCS/ENV/site.key", "WDDOCS/SESSION_HANDOFF.md"]) p.write(rel, "x\n");
+  assert.match((await p.engine("doctor")).out, /\ndoctor: 0 errors, 2 warnings\.\n$/, "a commit would take none of them");
   assert.equal(p.read(`${SKILLS}/321-Update/SKILL.md`), real(`${SKILLS}/321-Update/SKILL.md`));
   const [, , kept] = p.installed.match(/replaced, with the old text in (TEMP\/before-update\/\d{8}-\d{4}): (.*321-Update\/SKILL\.md.*OLD\.md)\n/);
   assert.ok(kept.includes("OLD.md") && !p.has(`${RULES}/OLD.md`));

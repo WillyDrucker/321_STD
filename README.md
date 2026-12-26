@@ -9,7 +9,7 @@
 3. **`/321-Update`** goes through what was said since the last one and brings the notes up to date. `/321-AutoPush` does the same first, then checks, commits and pushes.
 4. **The next session** starts at 1 and takes over from there.
 
-Two more are for now and then: `/321-DevAudit` goes over the code and the docs, and `/321-UpdateSync` brings in a newer 321_STD.
+Two more are for now and then: `/321-DevAudit` goes over the code and the docs and puts them right, and `/321-UpdateSync` brings in a newer 321_STD.
 
 ## Install
 
@@ -19,7 +19,9 @@ Open Claude in the project's folder and paste:
 Install from 321done.ai/std as MY_PROJECT
 ```
 
-Leave out `as MY_PROJECT` to use the folder's name. It works in a new project and in one you already have, where your own files stay as they are. Only a public project's `.gitignore` gets a few lines added, to keep the notes private.
+Leave out `as MY_PROJECT` to use the folder's name. With the plugin below, `/321-Install` or `/321-Install MY_PROJECT` does the same.
+
+It works in a new project and in one you already have, where your own files stay as they are. Only the `.gitignore` gets the lines it lacks, so scratch files and secrets stay off git.
 
 Without an assistant, run this in the project's folder. It's the same on Windows, macOS and Linux, and needs Node 22 or newer:
 
@@ -27,7 +29,7 @@ Without an assistant, run this in the project's folder. It's the same on Windows
 npx --yes --allow-git=root github:WillyDrucker/321_STD
 ```
 
-If PowerShell says that running scripts is disabled, type `npx.cmd` instead of `npx`. Then ask your assistant to follow `AIDOCS/MY_PROJECT_SETUP.md`, which fills in the notes. Put `--help` behind the line to see its options: another name, a public repo, going without the shared rules, or a dry run.
+If PowerShell says that running scripts is disabled, type `npx.cmd` instead of `npx`. Then ask your assistant to follow `AIDOCS/MY_PROJECT_SETUP.md`, which fills in the notes. Put `--help` behind the line to see its options: another name, going without the shared rules, or a dry run.
 
 ### What it adds
 
@@ -52,23 +54,27 @@ AIDOCS/
 
 Longer documents go in `WDDOCS/` and scratch files in `TEMP/`, which git ignores. Both folders come with their first file.
 
-A private project keeps all of that in git. In a public one, the notes, the rules and `WDDOCS` stay on your machine, and `doctor` checks that git isn't about to publish them. If a project changes sides later, run the line from above with `--public` or `--private`.
+A private project keeps all of that in git. In a public one, the notes, the rules and `WDDOCS` stay on your machine, and `doctor` checks that git isn't about to publish them. The install asks the repository's host which one it is, so you don't have to say. If a project changes sides later, run the line from above with `--public` or `--private`.
 
 ### The notes
 
 | File | What it holds | How long it gets |
 |---|---|---|
-| SESSION | Where things stand, on one page, with a log below it | 500 words for the page, 20 to 40 entries in the log |
-| SESSION_EXTENDED | The longer story behind an entry in the log | 150 words each |
-| MEMORY | How the project works, by topic | 2,000 words |
+| SESSION | Where things stand, on one page, with a log below it | One page, and the newest entries of the log |
+| SESSION_EXTENDED | The longer story behind an entry in the log | A paragraph each |
+| MEMORY | How the project works, by topic | A few pages |
 | BACKLOG | Work you've said yes to and nobody has started, the next one on top | One bullet each, with what counts as done |
 | IDEAS | Ideas for the future, and anything else you thought of that isn't ready to start | One line each |
 
-Every session reads SESSION and MEMORY first, and opens the others when they're needed. `/321-Update` writes all five and holds them to their length, so a session starts as quickly after a year as in the first week. The oldest log entries go to an archive, which is deleted after 30 days.
+Every session reads SESSION and MEMORY first, and opens the others when they're needed. `/321-Update` writes all five and holds them to their length, so a session starts as quickly after a year as in the first week. The oldest log entries go to an archive, which is deleted after a month.
 
 ### The shared rules
 
-Nine short rules and a list of nudges, about 600 words: who may push and when, names, comments, documents, where files go. They're plain files. Claude Code loads the folder by itself, and `AGENTS.md` sends every other AI there. A project has them by having the folder. Delete it and that project goes without them, and no update adds it back. To have them again, copy it from here.
+Short rules and a list of nudges: who may push and when, names, comments, documents, servers, where files go. They're plain files. Claude Code loads the folder by itself, and `AGENTS.md` sends every other AI there. A project has them by having the folder. Delete it and that project goes without them, and no update adds it back. To have them again, copy it from here.
+
+### The dev server
+
+A project can have one, on a port of its own, that starts when you open the project in VS Code. It runs in a terminal you can see. From anywhere else, `node AIDOCS/tools/engine.mjs server` takes `status`, `log`, `restart`, `stop` and `start`, so you and your assistant always know whether it's running and who stopped it. In a project that hasn't set one up yet, it says what to add.
 
 ## Skills
 
@@ -76,25 +82,35 @@ Nine short rules and a list of nudges, about 600 words: who may push and when, n
 |---|---|
 | `/321-Update` | Brings the notes up to date, so a new session can take over. `-FULL` checks every section. |
 | `/321-AutoPush` | Updates the notes, runs the checks, commits, pushes and follows the project's release steps. `-FULL` checks every section of the notes first. |
-| `/321-DevAudit` | Finds what's wrong with the code and the docs. `-AUTO` reports only what the tools find. `-FULL` covers everything and fixes what's clear. |
+| `/321-DevAudit` | Splits files that got too long, clears out what's unused or doubled, reads what changed and fixes what's clearly wrong, while everything keeps working as before. `-AUTO` only reports what the tools find. `-FULL` goes on until the whole project is done. |
 | `/321-Compact` | Compacts the session at once, with nothing to paste. Needs the plugin below. |
 | `/321-StartWatcher` | Talks with you on a code page you host, while you're away from the PC. `/321-StopWatcher` ends it, and with `-FULL` takes the project off the page. |
 | `/321-UpdateSync` | Brings the project's copy of 321_STD up to date. |
+| `/321-Install` | Puts 321_STD on a project, new or old. Needs the plugin below. |
 
 `/321` lists them all, together with the ones your project added. You can also ask in plain words. The only switches are `-AUTO`, which leaves the work to the tools, and `-FULL`, which goes over everything.
 
 ## Adding your own
 
-The shared skills, rules and scripts are the same in every project, and an update replaces them. A project adds its own next to them, and no update touches those.
+The shared skills, rules and scripts are the same in every project, and an update replaces them. Everything of your project's own has a place next to them, and no update touches it:
 
-- **A skill** is a folder in `.claude/skills` with a `SKILL.md` in it, which is Claude Code's own format. The folder `321-DbBackup` makes `/321-DbBackup`, and `/321` lists it right away. If it needs a switch, try `-FULL` and `-AUTO` first.
-- **A rule** is a short file in `.claude/rules`, next to the folder `321_STD`.
+| What | Where it goes |
+|---|---|
+| What every session has to know before its first change, or what a shared skill does differently here | `AGENTS.md`, under Only here |
+| A rule | A short file in `.claude/rules`, next to the folder `321_STD`. Where the two disagree, yours counts |
+| A skill | A folder in `.claude/skills` with a `SKILL.md` in it, which is Claude Code's own format. The folder `321-DbBackup` makes `/321-DbBackup`, and `/321` lists it right away |
+| How the project works | `AIDOCS/MY_PROJECT_MEMORY.md` |
+| How a service, a tool or a machine is set up | `AIDOCS/ENV/MY_PROJECT_ENV_DEPLOY.md`, one document for each |
+| The checks before a push and the steps of a release | `AIDOCS/MY_PROJECT_AUTO-PUSH.md` |
+| What an audit holds the code to, and what it leaves as it is | `AIDOCS/MY_PROJECT_DEV-AUDIT.md` |
+| The dev server | `server` in the registry, which is `_index.json` in `AIDOCS` |
+| A longer document | `WDDOCS/` |
 
 If a shared file did get changed in your project, `doctor` says so. The next update names it and keeps the old text in `TEMP/before-update`, so nothing you wrote is lost.
 
 ## The plugin
 
-It adds `/321-Compact`, and it tells every compaction what to keep, the automatic ones too: what comes next, what waits on you, what isn't decided yet and what's easy to break. Type this in Claude Code:
+It's there in every folder, with or without 321_STD. It adds `/321-Install` and `/321-Compact`, and it tells every compaction what to keep, the automatic ones too: what comes next, what waits on you, what isn't decided yet and what's easy to break. Type this in Claude Code:
 
 ```
 /plugin install 321_STD --marketplace WillyDrucker/321_STD

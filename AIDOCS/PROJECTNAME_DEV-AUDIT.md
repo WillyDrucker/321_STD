@@ -1,25 +1,26 @@
 # PROJECTNAME - Dev Audit
 
-**Purpose:** What this project holds itself to. `/321-DevAudit` checks it, so correct it as soon as a promise or a check changes.
+**Purpose:** What this project holds itself to. `/321-DevAudit` works from it, so correct it as soon as a check or a promise changes.
 
-## Contracts
+## Checks
 
-What always has to be true, each with the command that checks it.
+What always has to be true, each as a command. An audit runs the ones in the push file too, so they aren't repeated here.
 
-| What | Command | Expected |
+| What | Command | Good result |
 |---|---|---|
-| The project's files and notes are in order | `node AIDOCS/tools/engine.mjs doctor` | exit 0 |
-| (fill in) | (fill in) | (fill in) |
+| Nothing is left unused | (fill in - the usual tool, such as `npx knip` for JavaScript and TypeScript, with `AIDOCS/tools/**` under `ignore` in its settings) | (fill in) |
+| Nothing is written twice | (fill in - such as `npx jscpd -r ai -k 100 --similarity src`) | (fill in) |
+| (fill in - a promise of this project's own) | (fill in) | (fill in) |
 
-## Sanctioned exceptions
+## What the code has to hold to
 
-Choices that are settled, each with its reason, so an audit doesn't raise them again.
+(fill in - what an audit looks for here beyond the rules and MEMORY, such as which part may use which)
+
+## Settled exceptions
+
+What stays as it is, with the reason, so no audit raises it again. A bullet with a file or folder in backticks and a name from `scan`, such as long file, keeps it off that list.
 
 (none yet)
-
-## Project specifics
-
-(fill in - the project's own checks, and what else to change when something changes)
 
 ## Open findings
 

@@ -4,9 +4,10 @@ import { cmdContext } from "./context.mjs";
 import { cmdDoctor } from "./doctor.mjs";
 import { cmdMark } from "./mark.mjs";
 import { cmdScan } from "./scan.mjs";
+import { cmdServer, ORDERS } from "./server.mjs";
 import { cmdSkills } from "./skills.mjs";
 
-// `run` gets the project's registry.
+// `run` gets the project's registry, and one of `words` if the command has any.
 export const COMMANDS = {
   context: {
     run: cmdContext,
@@ -22,7 +23,12 @@ export const COMMANDS = {
   },
   scan: {
     run: cmdScan,
-    about: "Measure what a script can for an audit: long files, long comments, doc links that lead nowhere, damaged text and identical files. It never judges, so it always exits 0.",
+    about: "List what a script can find for an audit: long files and comments, doc links that lead nowhere, damaged text, identical files and names that say nothing, then what's only worth a look. What the audit file has settled stays off. It never judges, so it always exits 0.",
+  },
+  server: {
+    run: cmdServer,
+    words: ORDERS,
+    about: "The project's dev server, as the registry's `server` names it. `start` runs it in this terminal. `stop`, `restart`, `status` and `log` work from any other, and `status` lists the ones of other projects too.",
   },
   skills: {
     run: cmdSkills,
@@ -32,5 +38,5 @@ export const COMMANDS = {
 
 export function printHelp() {
   console.log("node AIDOCS/tools/engine.mjs <command>\n");
-  for (const [name, { about }] of Object.entries(COMMANDS)) console.log(`  ${name}\n      ${about}`);
+  for (const [name, { words = [], about }] of Object.entries(COMMANDS)) console.log(`  ${[name, words.join("|")].join(" ").trim()}\n      ${about}`);
 }

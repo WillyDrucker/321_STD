@@ -1,17 +1,22 @@
 ---
-description: Audit code and docs. -AUTO uses only the tools. -FULL covers everything and fixes what's clear.
+description: Audit the code and docs and put them right. -AUTO only reports what the tools find. -FULL goes on until all of it is done.
 argument-hint: "[-AUTO | -FULL]"
+effort: high
 ---
 
 # /321-DevAudit
 
-**Purpose:** Find what's really wrong with the code and the docs.
+**Purpose:** Bring the code and the docs up to what the rules and the project ask for, while everything keeps working as before.
 
-1. Read the project's audit file, `AIDOCS/<PROJECT>_DEV-AUDIT.md`. It has the project's checks, and the exceptions already settled.
-2. Run `node AIDOCS/tools/engine.mjs scan` and those checks. In a JavaScript or TypeScript project, run `npx knip` too, for code and packages nobody uses. Its first run needs a short `knip.json` that leaves out `AIDOCS` and names the scripts people start by hand.
-3. Read what changed since the last audit and hold it to the rules, above all on names, comments, and code of our own where the framework has a way. Look for what no tool can judge, too: correctness, one rule living in two places, docs that no longer match, code only a test uses, and settings, styles, images and tables nobody needs.
-4. Check each finding at its source before you report it. A nudge isn't a finding, except that a file of 300 lines or more always is. Split it where it divides naturally, or write down in the audit file why it stays whole.
-5. Report the worst first: the file, the problem and the fix. The commit you audited goes in the audit file, and so does a finding the user declines.
+1. **Let the tools look.** They go through every file in seconds, so don't read one for something they can count. Run `node AIDOCS/tools/engine.mjs scan`, then the checks in the push file, `AIDOCS/<PROJECT>_AUTO-PUSH.md`, and in the audit file, `AIDOCS/<PROJECT>_DEV-AUDIT.md`. The audit file also says what the code has to hold to here, and which exceptions are settled. Note what fails already, so you can tell it from what you break.
+2. **Split every long file** from that list, one at a time:
+   - Cut where a new file gets one purpose, and a name that says it. What changes together stays together. If only a number, "part" or "helpers" comes to mind, cut somewhere else.
+   - Move the code as it is. Whatever used it takes it from the new place, and the old file passes nothing on.
+   - Run the checks after each file. Where none covers it, compare before and after: the page, the output or the built file.
+   - Never squeeze lines or drop comments to get under 300. A file that's one thing and can't be divided stays whole, with its reason under the settled exceptions.
+3. **Put right what else the tools found.** Look at its source first, since a tool can be wrong. The first group from `scan` has to go or be settled with a reason. The second is only worth a look.
+4. **Read what changed** since the last audited commit, or in the last month if there's none. Look for what no tool sees: code that's wrong or breaks on unusual input, one rule kept in two places, our own code where the framework has a way, code that's harder than it has to be, a name or comment that misleads, docs that no longer match, tests that prove nothing, and settings, styles and images nobody needs. Fix what's clear, the worst first. Ask about what would change how something looks or works for the people who use it.
+5. **Finish with proof.** Run the tools once more, and report what they say now, what you fixed and what the user has to decide. What stays open goes in the audit file, together with the commit you audited.
 
-`-AUTO` leaves out step 3 and reports only what the tools find. The audited commit stays as it was, since nobody has read the code.
-`-FULL` covers the whole project, fixes the clear findings and asks about the rest.
+`-AUTO` runs the tools and reports what they find. It changes nothing.
+`-FULL` goes on until `scan` has nothing left to put right and you've read the whole project, a folder at a time. The audit file says how far it got, so another session can go on from there.
