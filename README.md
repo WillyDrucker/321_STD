@@ -21,7 +21,7 @@ Install from 321done.ai/std as MY_PROJECT
 
 Leave out `as MY_PROJECT` to use the folder's name. With the plugin below, `/321-Install` or `/321-Install MY_PROJECT` does the same.
 
-It works in a new project and in one you already have, where your own files stay as they are, with two exceptions. The `.gitignore` gets the lines it lacks, so scratch files and secrets stay off git. And a skill with the name of a shared one, such as `321-Update`, makes room for it, with its old text kept in `TEMP`.
+It works in a new project and in one you already have, where your own files stay as they are, with two exceptions. The `.gitignore` gets the lines it lacks, so scratch files and secrets stay off git. And three places are 321_STD's own: `AIDOCS/tools`, `.claude/rules/321_STD` and the folders of its skills, such as `321-Update`. What you had there goes to `TEMP`, and `--dry-run` names it beforehand.
 
 Without an assistant, run this in the project's folder. It's the same on Windows, macOS and Linux, and needs Node 22 or newer:
 
@@ -84,13 +84,13 @@ A project can have one, on a port of its own, that starts when you open the proj
 |---|---|
 | `/321-Update` | Brings the notes up to date, so a new session can take over. `-FULL` checks every section. |
 | `/321-AutoPush` | Updates the notes, runs the checks, commits, pushes and follows the project's release steps. `-FULL` checks every section of the notes first. |
-| `/321-DevAudit` | Makes the code and the docs lean, consistent and clearly named, on the framework's own standards, while everything keeps working. Alone it takes what changed since the last audit. `-AUTO` goes over the whole project. `-FULL` overhauls it file by file, packages and leftovers included. |
+| `/321-DevAudit` | Makes the code and the docs lean, consistent and clearly named, on the framework's own standards, while everything keeps working. Alone it takes what changed since the last audit. `-AUTO` goes over the whole project. `-FULL` overhauls it file by file, new major versions of its packages and leftovers included. |
 | `/321-Compact` | Compacts the session at once, with nothing to paste. Needs the plugin below. |
 | `/321-StartWatcher` | Talks with you on a code page you host, while you're away from the PC. `/321-StopWatcher` ends it, and with `-FULL` takes the project off the page. |
 | `/321-UpdateSync` | Brings the project's copy of 321_STD up to date. |
 | `/321-Install` | Puts 321_STD on a project, new or old. Needs the plugin below. |
 
-`/321` lists them all, together with the ones your project added. You can also ask in plain words. There are only two switches. `-FULL` does the whole job, and only the audit has `-AUTO`, for the thorough one in between.
+`/321` lists the ones the project has, your own too. You can also ask in plain words. There are only two switches. `-FULL` does the whole job, and only the audit has `-AUTO`, for the thorough one in between.
 
 ## Adding your own
 

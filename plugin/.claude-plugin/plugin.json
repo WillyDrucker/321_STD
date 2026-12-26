@@ -1,5 +1,5 @@
 {
   "name": "321_STD",
   "description": "Adds /321-Install, which puts 321_STD on a project, and /321-Compact, which compacts the session by itself. Tells every compaction what to keep",
-  "author": { "name": "321Done" }
+  "author": { "name": "321DONE" }
 }

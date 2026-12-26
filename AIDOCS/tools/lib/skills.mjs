@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 import { fromRoot, SKILLS } from "./paths.mjs";
 
-const LINE_CHARS = 160;
+const LINE_CHARS = 200;
 
 // A field from the first lines of a SKILL.md, over as many lines as it takes.
 function field(front, name) {

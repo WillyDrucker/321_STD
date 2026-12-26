@@ -66,7 +66,11 @@ export function setPrivacy(index, root, to, dryRun) {
     process.exit(20);
   }
   console.log(`321_STD: ${index.project_name} is ${to} now. ${MEANS[to]}`);
-  if (to === "public" && gitOutput(root, ["log", "-1", "--format=%h", "--", ...GATED_PATHS]) !== "") console.log("  earlier commits still have them, and whoever sees the repository sees those too. Settle that before you open it.");
+  if (to === "public" && gitOutput(root, ["log", "-1", "--format=%h", "--", ...GATED_PATHS]) !== "") {
+    console.log("  earlier commits still have them, and whoever sees the repository sees those too. Settle that before you open it.");
+    // Git overwrites an ignored file without asking, and the notes written since would exist nowhere else.
+    console.log("  a branch that still has them, such as main, writes its old ones over yours when you switch to it, and merging this one then deletes them. So right before that, copy them out of the project. `git diff --cached --name-only --diff-filter=D main` names them, after a commit too. Put them back once this branch is merged, and delete the copy.");
+  }
   if (ownRules.length > 0) console.log(`  git no longer tracks the project's own rules (${ownRules.join(", ")}). \`git add -f\` puts back one that's meant for everyone.`);
   return after;
 }

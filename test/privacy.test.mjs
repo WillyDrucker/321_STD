@@ -98,7 +98,7 @@ test("--public takes what's private now out of git, --private opens it again, an
   assert.match(await done(p.setup("--public", "--dry-run")), /^321_STD: Flips would be public\. A dry run, so nothing changed\n321_STD: Flips is up to date, at \S+\n$/);
   assert.deepEqual(p.all(), all);
   const out = await done(p.setup("--public"));
-  assert.match(out, /^321_STD: Flips is public now\. [^\n]*\n {2}earlier commits still have them, [^\n]*\n {2}git no longer tracks the project's own rules \(\.claude\/rules\/OURS\.md\)[^\n]*\n321_STD: Flips is up to date, [^\n]*\ndoctor: everything is in order\.\n$/);
+  assert.match(out, /^321_STD: Flips is public now\. [^\n]*\n {2}earlier commits still have them, [^\n]*\n {2}a branch that still has them, [^\n]* copy them out of the project\. [^\n]*\n {2}git no longer tracks the project's own rules \(\.claude\/rules\/OURS\.md\)[^\n]*\n321_STD: Flips is up to date, [^\n]*\ndoctor: everything is in order\.\n$/);
   assert.equal(p.git("ls-files", ".claude/rules", "AIDOCS/*.md"), "");
   assert.ok(p.has(".claude/rules/OURS.md") && p.read(".gitignore").startsWith(before.trimEnd()));
   assert.equal(p.index().privacy, "public");
@@ -108,6 +108,18 @@ test("--public takes what's private now out of git, --private opens it again, an
   assert.match(await done(p.setup("--private")), /^321_STD: Flips is private now\. /);
   assert.equal(p.read(".gitignore"), before);
   assert.deepEqual(Object.keys(p.all()), Object.keys(all));
+});
+
+test("the command --public gives names every file that's leaving git, after a commit too", async () => {
+  const p = await project("Leaving", { git: true });
+  const main = p.git("branch", "--show-current").trim();
+  p.git("switch", "-q", "-c", "work");
+  const [, command] = (await done(p.setup("--public"))).match(/`git (diff [^`]*) main`/);
+  const leaving = () => p.git(...command.split(" "), main).trim().split("\n");
+  const named = leaving();
+  assert.ok(named.includes("AIDOCS/Leaving_SESSION.md") && named.every((rel) => p.has(rel)));
+  p.commit();
+  assert.deepEqual(leaving(), named);
 });
 
 test("one run brings a project up to date and changes its setting", async () => {

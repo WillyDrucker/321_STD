@@ -1,10 +1,7 @@
 # Changelog
 
-All notable changes to PROJECTNAME will be documented in this file.
+**Purpose:** What changed in PROJECTNAME, for the people who use it, the newest on top. `/321-Update` adds a line under `## [Unreleased]`, and `/321-AutoPush` gives that its version and date, as in `## [<VERSION>] - <YYYY-MM-DD>`.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Each line says in plain words what somebody will notice, under Added, Changed, Fixed or Removed.
 
-Composed by `/321-AutoPush` at release. User-readable tone, bold lead sentences, no jargon, no version numbers in subjects.
-
-(no versions yet - `/321-Update` opens `## [Unreleased]` here with the first line a user would notice, and `/321-AutoPush` dates it as `## [<VERSION>] - <YYYY-MM-DD>` when it ships)
+(no versions yet)

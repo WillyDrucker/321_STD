@@ -1,7 +1,7 @@
 {
   "name": "321DONE",
   "description": "The 321 standard's plugin for Claude Code",
-  "owner": { "name": "321Done" },
+  "owner": { "name": "321DONE" },
   "plugins": [
     {
       "name": "321_STD",

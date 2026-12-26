@@ -39,7 +39,7 @@ test("the index lists the shared skills, then the project's own, as soon as thei
   const list = async () => (await p.engine("skills")).out;
   const before = await list();
   assert.deepEqual([...before.matchAll(/^- `\/([\w-]+)`/gm)].map((m) => m[1]), [...NAMES.slice(1), "321-Compact"], "all but itself");
-  assert.match(before, /- `\/321-DevAudit` `\[-AUTO \| -FULL\]`: Audit the code and docs and put them right\. /);
+  for (const { name, text } of shared.slice(1)) assert.ok(before.includes(`: ${text.match(/^description: (.*)$/m)[1]}\n`), `${name}: its line is whole`);
   assert.match(before, /\n\*\*This project's own\*\*\n\nNone yet\. One is a folder in/);
   p.write(`${SKILLS}/known/SKILL.md`, "---\nuser-invocable: false\ndescription: What Claude should know.\n---\n");
   assert.match(await list(), /own\*\*\n\nNone yet\./, "one that nobody types isn't listed");
@@ -49,7 +49,7 @@ test("the index lists the shared skills, then the project's own, as soon as thei
   p.write(`${SKILLS}/unfinished/NOTES.md`, "no skill yet\n");
   const own = (await list()).split("**This project's own**\n\n")[1];
   assert.match(own, /^- `\/321-Scrape` `<provider>`: Scrapes one provider\. (?:Use it when the user asks for it\. ?)+\n- `\/backup`\n$/);
-  assert.ok(own.split("\n")[0].length < 200, "a long one is cut after a sentence");
+  assert.ok(own.split("\n")[0].length < 240, "a long one is cut after a sentence");
   p.registry((index) => { delete index.engine; });
   assert.match(await list(), /own\*\*[\s\S]*`\/321-Update`/, "a registry that doesn't say so makes none of them shared");
 });

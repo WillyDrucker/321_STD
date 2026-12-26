@@ -2,6 +2,16 @@
 
 **Purpose:** What each version brought, the newest on top, for whoever wants to know what an update changes. The details are in git. `CHANGELOG.md` in this repository is the blank one every project gets.
 
+## 1.0.1
+
+- `/321` shows every skill's line whole. It cut the one on `/321-DevAudit` off before it got to `-FULL`.
+- `/321-DevAudit` tries to get past what's guarded, looks for what fails without a word, compares pages by the computed style of each element too, keeps the tests it writes in the repository, makes what's alike look alike, takes all of `WDDOCS` along, and gives a long list of open findings a document of its own.
+- When a project turns public, the install says how to keep its notes through the next merge. Git takes them off the disk there, together with everything written since. `/321-AutoPush` says so for any file that leaves git.
+- `/321-StopWatcher -FULL` collects what still waits on the page before it takes the project off it.
+- The README, `/std` and `/321-Install` name the places in a project that an install takes for its own.
+- `/321-UpdateSync` says which of npm's warnings is normal.
+- A new project's changelog opens with its purpose, in plain words.
+
 ## 1.0.0
 
 - **`/321-DevAudit` starts with the packages and the framework,** then goes to the code, the docs and the leftovers. It keeps what the project makes now, so it can compare, and it writes the test first where nothing would show a fault.
