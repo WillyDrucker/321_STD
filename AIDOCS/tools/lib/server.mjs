@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
-import { fromRoot, REGISTRY, ROOT } from "./paths.mjs";
+import { canonicalPath, fromRoot, REGISTRY, ROOT } from "./paths.mjs";
 import { localTime } from "./text.mjs";
 
 export const ORDERS = ["start", "stop", "restart", "status", "log"];
@@ -56,10 +56,11 @@ async function until(met, ms) {
   return false;
 }
 
-// What the keeper on a port says to an order, or null when there's none.
+// What the keeper on a port says to an order, or null when there's none. It takes orders only from its own
+// project, and `look` from any.
 const ask = (port, order, ms = 2 * READY_MS) => new Promise((done) => {
   let said = "";
-  const pipe = connect(`${PIPES}${PIPE}${port}`, () => pipe.write(`${order} ${who()}\n`));
+  const pipe = connect(`${PIPES}${PIPE}${port}`, () => pipe.write(`${JSON.stringify({ order, from: who(), root: canonicalPath(ROOT) })}\n`));
   pipe.setTimeout(ms, () => pipe.destroy()).setEncoding("utf8").on("data", (text) => { said += text; }).on("error", () => done(null)).on("close", () => done(said.trim() || null));
 });
 
@@ -109,14 +110,16 @@ async function keep(name, { run, port }) {
     start: (from) => (child ? undefined : start(from)),
     stop: (from) => (child ? stop(from) : undefined),
     restart: async (from) => { if (child) await stop(from); await start(from); },
-    move: (from) => (watched || !child ? undefined : stop(from)),
+    move: (from) => (watched ? does.start(from) : does.stop(from)),
   };
+  const orderIn = (line) => { try { return JSON.parse(line); } catch { return {}; } };
   let turn = Promise.resolve();
   const orders = createServer((pipe) => pipe.setEncoding("utf8").on("error", () => {}).once("data", (line) => {
-    const [, order, from] = line.match(/^(\w+) (.*)\n/) ?? [];
-    if (Object.hasOwn(does, order ?? "")) turn = turn.then(() => does[order](from));
+    const { order = "", from, root } = orderIn(line);
+    if (order !== "look" && root !== canonicalPath(ROOT)) { pipe.end(`Port ${port} belongs to ${name}, in ${ROOT}. Give this project one of its own\n`); return; }
+    if (Object.hasOwn(does, order)) turn = turn.then(() => does[order](from));
     const leaves = !watched && ["stop", "move"].includes(order);
-    (order === "status" ? Promise.resolve() : turn).then(() => pipe.end(order === "move" && leaves ? "" : `${name}: ${state}\n`, () => { if (leaves) end(0); }));
+    (["status", "look"].includes(order) ? Promise.resolve() : turn).then(() => pipe.end(order === "move" && leaves ? "" : `${name}: ${state}\n`, () => { if (leaves) end(0); }));
   }));
   // Outside Windows, a keeper that was killed leaves its pipe behind.
   if (!WINDOWS) rmSync(`${PIPES}${PIPE}${port}`, { force: true });
@@ -150,6 +153,6 @@ export async function cmdServer({ project_name: name, server }, order = "status"
   else console.log(`${name}: not running`);
 
   if (order !== "status") return;
-  const others = readdirSync(PIPES).filter((pipe) => pipe.startsWith(PIPE) && pipe !== `${PIPE}${port}`).map((pipe) => ask(pipe.slice(PIPE.length), "status", LOOK_MS));
+  const others = readdirSync(PIPES).filter((pipe) => pipe.startsWith(PIPE) && pipe !== `${PIPE}${port}`).map((pipe) => ask(pipe.slice(PIPE.length), "look", LOOK_MS));
   for (const other of await Promise.all(others)) if (other !== null) console.log(`Also on this PC, ${other}`);
 }

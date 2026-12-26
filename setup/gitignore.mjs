@@ -32,6 +32,9 @@ AIDOCS/tools/state.json
 .env
 .env.local
 .env.*.local
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
 
 # Settings with paths, addresses or tokens of this PC
 .mcp.json

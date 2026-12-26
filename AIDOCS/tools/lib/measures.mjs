@@ -24,7 +24,7 @@ function longFiles(files) {
   return inOrder(written(files).map((f) => ({ rel: f.rel, size: length(f), text: `${length(f)} lines` })).filter((row) => row.size >= LONG_FILE));
 }
 
-const markerOf = (rel) => (/\.(?:[mc]?[jt]sx?|css|scss)$/.test(rel) ? "//" : /\.(?:sh|ps1|py)$/.test(rel) ? "#" : null);
+const markerOf = (rel) => (/\.(?:[mc]?[jt]sx?|css|scss|astro|vue|svelte)$/.test(rel) ? "//" : /\.(?:sh|ps1|py)$/.test(rel) ? "#" : null);
 
 // The comments that have lines to themselves, each as its first line's number and its text. A block
 // comment is one, and so is a run of lines with the marker.
@@ -40,7 +40,7 @@ function commentsIn({ rel, lines }) {
     if (!block && !opens && (!t.startsWith(marker) || (i === 0 && t.startsWith("#!")))) return close();
     run ??= { at: i + 1, text: [] };
     run.text.push(t.replace(/^(?:\/\*+|\*+\/|\*|\/\/+|#+)\s?/, "").replace(/\s*\*+\/$/, ""));
-    if (opens || block) { block = !t.endsWith("*/") || t === "/*"; if (!block) close(); }
+    if (opens || block) { block = !t.includes("*/", opens ? 2 : 0); if (!block) close(); }
   });
   close();
   return found;

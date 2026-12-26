@@ -4,7 +4,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { gitExit, gitOutput } from "../AIDOCS/tools/lib/git.mjs";
 import { GATE, RULES, saveIndex } from "../AIDOCS/tools/lib/paths.mjs";
@@ -27,6 +27,8 @@ function webAddress(remote) {
 // Asks the host the way a stranger would who wants to clone it, so no sign-in of this PC can color the
 // answer: "public", "private", or null when the host doesn't say. On no host yet, a project is private.
 export async function whoSees(root) {
+  // A folder that isn't there yet can still lie in a repository.
+  if (!existsSync(root)) return whoSees(dirname(root));
   const address = webAddress(gitOutput(root, ["ls-remote", "--get-url"]).trim());
   if (address === "") return "private";
   try {

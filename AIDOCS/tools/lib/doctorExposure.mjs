@@ -49,6 +49,7 @@ const ALWAYS_LOCAL = [
   [/^WDDOCS\/RELEASES\//, "a release runbook"],
   [/^TEMP\//, "a scratch file"],
   [/(?:^|\/)\.env(?!(?:\..+)?\.(?:example|sample|template)$)(?:\..+)?$/, "a .env file"],
+  [/(?:^|\/)\.dev\.vars(?!\.example$)(?:\..+)?$/, "a .dev.vars file"],
   [/(?:^|\/)\.mcp\.json$/, "the MCP config"],
   [/(?:^|\/)\.claude\/settings\.local\.json$/, "the local settings"],
 ];

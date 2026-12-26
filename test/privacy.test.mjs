@@ -29,6 +29,7 @@ test("whether everyone can see a repository is asked without a sign-in, and only
     assert.equal(await whoSees(p.root), "public", remote);
     assert.equal(asked.pop(), "https://github.com/o/r.git/info/refs?service=git-upload-pack", remote);
   }
+  assert.equal(await whoSees(p.at("packages/later")), "public", "a folder that isn't there yet");
   const says = (status, type = "text/plain") => () => new Response("", { status, headers: { "content-type": type } });
   for (const [reply, seen] of [[says(401), "private"], [says(404), "private"], [says(200, "text/html"), null], [says(503), null], [() => { throw new TypeError("offline"); }, null]]) {
     answer = reply;
@@ -51,7 +52,7 @@ test("a new project is what its repository is, unless the line says otherwise", 
   assert.match(shown.out, /^321_STD: Shown, a public project, at /);
   assert.deepEqual([shown.gated, shown.privacy], [true, "public"]);
   assert.deepEqual([hidden.gated, hidden.privacy], [false, "private"]);
-  assert.match(unsure.out, /^321_STD: Unsure, private, at [^\n]*\n {2}couldn't see whether the repository is public\. If it is, run this again with --public /);
+  assert.match(unsure.out, /^321_STD: Unsure, kept off git for now, at [^\n]*\n {2}couldn't see whether everyone can see the repository, so git leaves the notes and the rules out\./);
   assert.ok(![shown.out, hidden.out].some((out) => out.includes("couldn't see")));
 });
 

@@ -54,8 +54,10 @@ test("a comment is as long as its text, without marks, tags and a license", asyn
   p.write("src/blocks.ts", `/**\n * One.\n * Two.\n *\n * Three.\n * Four.\n * @param a a number\n * @returns another\n */\nexport const f = (a: number) => a;\n\n/*\n${lines(5, "  text")}\n*/\nexport const g = 1; /* a short one */\n// one line\n`);
   p.write("src/style.css", `/*\n${lines(6, "   text")} */\n.a { color: red; }\n`);
   p.write("src/theirs.js", `/*!\n * Copyright someone\n${lines(8, " * text")}\n */\nexport default 1;\n`);
+  p.write("src/inline.mjs", `/* one */ const a = 1;\n${lines(5, "const b")}\n`);
+  p.write("src/page.astro", `---\n${lines(5, "// why")}\n---\n<p>Hi</p>\n`);
   p.write("bin/run.sh", `#!/bin/sh\n${lines(4, "# why")}\necho 1\n`);
-  assert.deepEqual((await scan(p))["long comment"].rows.sort(), ["src/blocks.ts  line 12 (5)", "src/runs.mjs  line 2 (5)", "src/style.css  line 1 (6)"]);
+  assert.deepEqual((await scan(p))["long comment"].rows.sort(), ["src/blocks.ts  line 12 (5)", "src/page.astro  line 2 (5)", "src/runs.mjs  line 2 (5)", "src/style.css  line 1 (6)"]);
 });
 
 test("a generated file leaves every measure, and data or history is never too long", async () => {

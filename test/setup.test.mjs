@@ -60,7 +60,7 @@ test("a project that was there keeps its files, and gets the ones and the ignore
   const [, , kept] = p.installed.match(/replaced, with the old text in (TEMP\/before-update\/\d{8}-\d{4}): (.*321-Update\/SKILL\.md.*OLD\.md)\n/);
   assert.ok(kept.includes("OLD.md") && !p.has(`${RULES}/OLD.md`));
   const [folder] = readdirSync(p.at("TEMP/before-update")).filter((name) => name !== ".gitignore");
-  assert.equal(p.read(`TEMP/before-update/${folder}/${SKILLS}/321-Update/SKILL.md`), "Update our own app.\n");
+  assert.equal(p.read(`TEMP/before-update/${folder}/claude/skills/321-Update/SKILL.md`), "Update our own app.\n");
   assert.deepEqual([p.read("TEMP/before-update/.gitignore"), p.has("TEMP/.gitignore")], ["*\n", false], "the project's TEMP is its own");
 });
 
@@ -131,7 +131,9 @@ test("a shared file the project changed is named by doctor, then by the update, 
   assert.match(out, /^321_STD: Changed, \d+\.\d+\.\d+\n {2}new or changed: NAMING\.md, \/321-AutoPush, one script\n {2}gone: OURS\.md\n/);
   assert.match(out, /the project had changed these itself, so see what still counts: .*NAMING\.md.*AutoPush.*OURS\.md\n {2}the old text of 3 is in TEMP\/before-update\//);
   const [folder] = readdirSync(p.at("TEMP/before-update")).filter((name) => name !== ".gitignore");
-  for (const [rel, text] of Object.entries(texts)) assert.equal(p.read(`TEMP/before-update/${folder}/${rel}`), text, rel);
+  for (const [rel, text] of Object.entries(texts)) assert.equal(p.read(`TEMP/before-update/${folder}/${rel.replace(/^\./, "")}`), text, rel);
+  // Claude would follow a rule in there again if it found it.
+  assert.ok(!p.has(`TEMP/before-update/${folder}/.claude`));
   assert.equal(p.read(skill), real(skill));
   assert.equal(await done(p.engine("doctor")), ORDER);
 });
@@ -163,7 +165,7 @@ test("two updates in the same minute keep both old texts", async () => {
     await done(p.setup());
   }
   const folders = readdirSync(p.at("TEMP/before-update")).filter((name) => name !== ".gitignore").sort();
-  assert.deepEqual(folders.map((folder) => p.read(`TEMP/before-update/${folder}/${RULES}/CODE.md`)), ["first\n", "second\n", "third\n"]);
+  assert.deepEqual(folders.map((folder) => p.read(`TEMP/before-update/${folder}/claude/rules/321_STD/CODE.md`)), ["first\n", "second\n", "third\n"]);
 });
 
 test("a shared file whose name changed its capitals comes back under today's name", async () => {

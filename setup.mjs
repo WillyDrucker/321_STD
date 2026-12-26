@@ -52,6 +52,8 @@ function filesIn(root, folder) {
 
 // The same text, whatever line endings git gave it here.
 const textOf = (path) => { try { return readFileSync(path, "utf8").replaceAll("\r\n", "\n"); } catch { return null; } };
+// Git reads .gitignore as UTF-8, and rewriting any other text would damage it.
+const ignoresOf = (path) => { try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(path)); } catch { throw new Error(`${path} isn't UTF-8 text, so git can't read it. Save it as UTF-8 first`); } };
 const same = (root, rel) => textOf(join(SOURCE, rel)) === textOf(join(root, rel));
 
 // What has to change in the shared folders: the ones there that 321_STD doesn't have, and the files to put
@@ -76,6 +78,10 @@ function onlyHere(root, files) {
   return there.filter((rel) => !now.has(rel) || committed.get(rel) !== now.get(rel));
 }
 
+// A file's old text in there. The folder .claude loses its dot, since Claude would follow a rule in it again
+// as soon as a session reads the old text.
+const oldText = (folder, rel) => `${folder}/${rel.replace(/^\./, "")}`;
+
 // Where this run keeps the old text. A second one in the same minute gets a folder of its own.
 function freshFolder(root) {
   const stamp = `${KEPT}/${fileStamp()}`;
@@ -89,7 +95,7 @@ function lay(root, { drop, put }, kept, folder) {
   if (kept.length > 0) {
     mkdirSync(join(root, KEPT), { recursive: true });
     writeFileSync(join(root, KEPT, ".gitignore"), "*\n", "utf8");
-    for (const rel of kept) cpSync(join(root, rel), join(root, folder, rel));
+    for (const rel of kept) cpSync(join(root, rel), join(root, oldText(folder, rel)));
   }
   for (const rel of drop) {
     rmSync(join(root, rel));
@@ -157,11 +163,13 @@ const withoutRules = (agents) => agents.replace(/^- The shared rules are .*\n- I
 // A project gets every file it doesn't have. What's there already stays, except under a shared name.
 async function install(root, { name = basename(root), "no-rules": bare }, asked, dryRun) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) stop(`"${name}" can't be a project's name. Give one with --name: a letter or a digit first, then letters, digits, _ and -.`);
-  const privacy = asked ?? await whoSees(root);
+  const seen = asked ?? await whoSees(root);
+  // Off git is the side a note can come back from.
+  const privacy = seen ?? "public";
   const open = privacy === "public";
   const plan = planned(root, [], !bare);
   // .gitignore comes first, so git never sees what it keeps out.
-  const ignore = existsSync(join(root, ".gitignore")) ? readFileSync(join(root, ".gitignore"), "utf8") : null;
+  const ignore = existsSync(join(root, ".gitignore")) ? ignoresOf(join(root, ".gitignore")) : null;
   const files = { ".gitignore": buildGitignore(privacy, ignore) };
   for (const file of ["AGENTS.md", "CLAUDE.md", "CHANGELOG.md", ...readdirSync(join(SOURCE, "AIDOCS")).filter((entry) => entry.startsWith(`${TEMPLATE}_`)).map((entry) => `AIDOCS/${entry}`)]) {
     const text = readFileSync(join(SOURCE, file), "utf8");
@@ -171,8 +179,8 @@ async function install(root, { name = basename(root), "no-rules": bare }, asked,
   const kept = [...plan.put, ...plan.drop].filter((rel) => existsSync(join(root, rel)));
   const folder = freshFolder(root);
 
-  console.log(`321_STD: ${name}, ${open ? "a public project" : "private"}, at ${VERSION}${dryRun ? ". A dry run, so nothing changed" : ""}`);
-  if (privacy === null) console.log("  couldn't see whether the repository is public. If it is, run this again with --public before the next commit");
+  console.log(`321_STD: ${name}, ${seen === null ? "kept off git for now" : open ? "a public project" : "private"}, at ${VERSION}${dryRun ? ". A dry run, so nothing changed" : ""}`);
+  if (seen === null) console.log("  couldn't see whether everyone can see the repository, so git leaves the notes and the rules out. If it's private, run this again with --private");
   say("already there, and left as they are", there);
   if (ignore !== null && files[".gitignore"] !== ignore) console.log("  .gitignore: added the lines it lacked, for what stays off git");
   say(`replaced, with the old text in ${folder}`, kept);

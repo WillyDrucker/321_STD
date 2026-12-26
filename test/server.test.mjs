@@ -48,6 +48,11 @@ test("the server can be seen, restarted and stopped from another process, and le
   assert.deepEqual([await get(port), await get(port)], ["1", "2"]);
   assert.match(await order("restart"), /^Served: running at \S+, started by Claude, /);
   assert.equal(await get(port), "1", "it's a new one");
+  // A second project on the same port can look, and nothing more.
+  const twin = await project("Twin");
+  twin.registry((index) => { index.server = { run: "node web.mjs", port }; });
+  for (const word of ["start", "stop", "restart", "status"]) assert.match((await twin.engine("server", word)).out, new RegExp(`^Port ${port} belongs to Served, in `), word);
+  assert.equal(await get(port), "2");
   assert.match(await order("log"), /\[server\] running at [^\n]* from a terminal, [^\n]*\n(asked\n)+\[server\] stopped by Claude, [\s\S]*\nasked\n$/);
   assert.match(await order("stop"), /^Served: stopped by Claude, /);
   assert.deepEqual([await ended, await get(port)], [0, null]);

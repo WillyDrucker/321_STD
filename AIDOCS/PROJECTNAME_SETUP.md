@@ -2,7 +2,7 @@
 
 **Purpose:** The second half of putting this project on 321_STD, whether it's new or old. The files it didn't have are there now, and its own are as they were. This fills them in, and goes once that's done.
 
-1. Copy old notes, rules and handoffs into `TEMP/before-setup` before you change them.
+1. Copy old notes, rules and handoffs into `TEMP/before-setup` before you change them. Name a `CLAUDE.md` `CLAUDE.txt` there and a `.claude` folder `claude`, or Claude follows them again.
 2. Fill in `AGENTS.md`, MEMORY and SESSION from the code and the old notes: what the project is, how it's built and where things stand. An old to-do list goes to BACKLOG and IDEAS, as far as it fits their opening lines. A rule of the project's own becomes a short file in `.claude/rules`, beside the shared ones in `321_STD`. A `CLAUDE.md` that was there gets the line `@AGENTS.md`, or Claude never sees that file. Offer to delete an old file once all that still counts in it has its place.
 3. Write the project's own part of `/321-AutoPush` and `/321-DevAudit`. `AIDOCS/PROJECTNAME_AUTO-PUSH.md` says how it ships: types, lint, tests and build as its checks, then the release. `AIDOCS/PROJECTNAME_DEV-AUDIT.md` says what an audit holds it to, with the usual tools of its language for unused and doubled code. Give each step as the exact command and what a good result looks like, and run it once to be sure, unless it would publish, deploy or delete something. Leave out what the skills already say.
 4. If the project has a dev server, run `node AIDOCS/tools/engine.mjs server`, and do what it says. The port has to be one no other project on this PC uses.
