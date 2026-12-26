@@ -8,6 +8,7 @@
 - **Its switches mean something else.** Alone it takes what changed since the last audit. `-AUTO` goes over the whole project. `-FULL` overhauls it file by file. For the quick list that `-AUTO` used to print, run `node AIDOCS/tools/engine.mjs scan`.
 - **Its work can be looked at and undone,** with a note and a patch per section in `TEMP/DEVAUDIT`. Another AI checks it at the end, if one can be reached, and ideas go in a file of their own.
 - **Documents on the design, the direction and the versions** are in `WDDOCS`.
+- A project without a dev server isn't asked to add one.
 
 ## 0.6
 
