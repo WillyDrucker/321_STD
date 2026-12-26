@@ -48,7 +48,7 @@ function checkRulesAndSkills() {
   const issues = [];
   if (claude !== agents && !claude.includes("@AGENTS.md")) issues.push("CLAUDE.md doesn't load AGENTS.md, so Claude never sees it. Put @AGENTS.md on a line of its own there");
   if (laid && !agents.includes(RULES)) issues.push(`AGENTS.md doesn't say that the shared rules are in ${RULES}, so only Claude finds them. Say it there, and that any other AI reads them first`);
-  if (!laid && agents.includes(RULES)) issues.push(`AGENTS.md sends an AI to ${RULES}, which isn't there. Take that part out, or copy the folder from 321_STD`);
+  if (!laid && agents.includes(RULES)) issues.push(`AGENTS.md sends an AI to ${RULES}, which isn't there. Have it name only .claude/rules, or copy the folder from 321_STD`);
   if (!agents.includes(SKILLS)) issues.push(`AGENTS.md doesn't say that the skills are folders in ${SKILLS}, so only Claude finds them. Say it there, and that any other AI opens the SKILL.md in one and follows it`);
   return issues;
 }

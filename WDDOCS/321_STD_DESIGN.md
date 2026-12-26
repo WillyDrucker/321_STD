@@ -42,7 +42,9 @@ It was measured in December 2026, on real projects and with tests in fresh sessi
 
 **300 lines is a sign, not a limit.** A current model edits a longer file as well as a short one. But a file that grew past it has usually taken on a second purpose. So it's a nudge while building, and the audit cuts it where each part has a purpose of its own.
 
-**An audit that compares finds what tools don't.** On a copy of a small website, a fresh session with `/321-DevAudit -AUTO` took 11 minutes. From its pictures it found two pages that looked broken, and no tool had named either. From reading it found a script that could have published an internal note.
+**An audit that compares finds what tools don't.** On a copy of a small website, a fresh session with `/321-DevAudit -AUTO` took 11 minutes. From its pictures it found two pages that looked broken, and no tool had named either. From reading it found a script that could have published an internal note. On a made-up shop, without a switch, it took 84 seconds, and found every planted fault and a worse one that nobody had planted.
+
+**A second AI is worth its time.** Another one went over the overhaul of a whole website in three rounds and named 79 points. Nine in ten held up, some of them in code that had passed every test.
 
 ## What broke, and what it taught
 

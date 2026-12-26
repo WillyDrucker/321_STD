@@ -72,7 +72,7 @@ Every session reads SESSION and MEMORY first, and opens the others when they're 
 
 ### The shared rules
 
-Short rules and a list of nudges: who may push and when, names, comments, documents, servers, where files go. They're plain files. Claude Code loads the folder by itself, and `AGENTS.md` sends every other AI there. A project has them by having the folder. To go without, delete it and the two lines about it in `AGENTS.md`, and no update adds it back. To have them again, copy both from here.
+Short rules and a list of nudges: who may push and when, names, comments, documents, servers, where files go. They're plain files. Claude Code loads the folder by itself, and `AGENTS.md` sends every other AI there. A project has them by having the folder. To go without, delete it, and have `AGENTS.md` name only `.claude/rules` in place of the two lines about it. No update adds it back. To have them again, copy both from here.
 
 ### The dev server
 

@@ -72,7 +72,7 @@ test("a project can go without the shared rules, and no update brings them", asy
   assert.ok(!p.has(".claude/rules"));
   const dropped = await project("Dropped", { git: true });
   dropped.remove(RULES);
-  dropped.write("AGENTS.md", dropped.read("AGENTS.md").replace(/^- The shared rules are .*\n- If AGENTS\.md or one of .*\n/m, ""));
+  dropped.write("AGENTS.md", dropped.read("AGENTS.md").replace(/^- The shared rules are .*\n- If AGENTS\.md or one of .*$/m, "- This project's rules are in .claude/rules. Read them first."));
   assert.equal(await done(dropped.engine("doctor")), ORDER);
   await done(dropped.from(newer()));
   assert.ok(!dropped.has(RULES));

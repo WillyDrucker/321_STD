@@ -2,7 +2,7 @@
 
 **Purpose:** What each version brought, the newest on top, for whoever wants to know what an update changes. The details are in git. `CHANGELOG.md` in this repository is the blank one every project gets.
 
-## 0.7.0
+## 1.0.0
 
 - **`/321-DevAudit` starts with the packages and the framework,** then goes to the code, the docs and the leftovers. It keeps what the project makes now, so it can compare, and it writes the test first where nothing would show a fault.
 - **Its switches mean something else.** Alone it takes what changed since the last audit. `-AUTO` goes over the whole project. `-FULL` overhauls it file by file. For the quick list that `-AUTO` used to print, run `node AIDOCS/tools/engine.mjs scan`.
