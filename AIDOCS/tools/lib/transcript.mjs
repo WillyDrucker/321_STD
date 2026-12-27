@@ -2,6 +2,7 @@
 // Claude Code already keeps on disk. Only an update reads them, so a session at work pays nothing.
 // The format is Claude Code's own and can change, so a transcript that reads as empty is reported.
 
+import { Buffer } from "node:buffer";
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 

@@ -2,6 +2,13 @@
 
 **Purpose:** What each version brought, the newest on top, for whoever wants to know what an update changes. The details are in git. `CHANGELOG.md` in this repository is the blank one every project gets.
 
+## 1.0.3
+
+- `/321-Update` says where a fact about a tool goes, where a long list of open questions goes, and that a project can have its own place for new lines in the changelog. The largest project so far needed all three.
+- The scripts import `Buffer`, so they pass the lint of a project that covers `AIDOCS/tools` too.
+- `AGENTS.md` says that a project may have no rules of its own. A fresh session couldn't tell that from rules that went missing.
+- `/321-StartWatcher` no longer registers the channel at every start. A project does that once, when it's put on the code page, and the watch command says so if the channel is ever missing.
+
 ## 1.0.2
 
 - No skill sets an effort any more. What the user picked for the session holds, and the model decides how much work something needs.

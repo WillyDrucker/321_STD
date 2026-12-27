@@ -17,7 +17,7 @@ Purpose: Where every session starts. What this project is, what to read first, a
 
 ## Rules
 
-- The shared rules are in .claude/rules/321_STD, and this project's own are next to that folder. Claude loads them by itself, any other AI reads them first.
+- The shared rules are in .claude/rules/321_STD, and this project's own, if it has any, are next to that folder. Claude loads them by itself, any other AI reads them first.
 - If AGENTS.md or one of this project's own rules disagrees with a shared rule, follow the project's.
 
 ## Only here

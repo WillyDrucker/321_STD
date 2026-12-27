@@ -2,6 +2,7 @@
 // started it, which is VS Code's when the project opens, and takes orders on a local pipe named after the
 // port. So anyone can look at it, stop it or restart it, and that terminal shows who did what.
 
+import { Buffer } from "node:buffer";
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, createWriteStream, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync } from "node:fs";
 import { connect, createServer } from "node:net";

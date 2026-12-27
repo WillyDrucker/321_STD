@@ -1,6 +1,7 @@
 // archive.mjs - what an update ends with: a log past 40 bullets moves all but its newest 20, each with
 // its entry, into AIDOCS/<NAME>_SESSION_ARCHIVE/, and what has sat there for 30 days is deleted.
 
+import { Buffer } from "node:buffer";
 import { appendFileSync, closeSync, existsSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
