@@ -4,18 +4,16 @@
 
 import { Buffer } from "node:buffer";
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, createWriteStream, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync } from "node:fs";
+import { closeSync, createWriteStream, fstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync } from "node:fs";
 import { connect, createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { dirname } from "node:path";
+import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
-import { canonicalPath, fromRoot, REGISTRY, ROOT } from "./paths.mjs";
+import { isFile, isSamePlace, pathAsName, PC_FOLDER, REGISTRY, ROOT } from "./paths.mjs";
 import { localTime } from "./text.mjs";
 
 export const ORDERS = ["start", "stop", "restart", "status", "log"];
 
-const LOG = "TEMP/server.log";
 const LOG_LINES = 50;
 const LOG_BYTES = 1 << 16;
 const READY_MS = 60_000;
@@ -23,8 +21,12 @@ const FREE_MS = 10_000;
 const LOOK_MS = 2_000;
 
 const WINDOWS = process.platform === "win32";
-const PIPES = WINDOWS ? "\\\\.\\pipe\\" : `${tmpdir()}/`;
+const PIPES = WINDOWS ? "\\\\.\\pipe\\" : `${PC_FOLDER}/`;
 const PIPE = "321-server-";
+const pipeOf = (port) => `${PIPES}${PIPE}${port}`;
+// Outside the project, since a server that watches all of it would start over at every line. Named after the
+// folder, so two copies of a project never share one.
+const LOG = join(PC_FOLDER, `server-${pathAsName(ROOT)}.log`);
 
 const HOW = `No dev server is set up here, and a project without one is fine as it is. If this one has a server, add these
 two, and then start it with this command, so nobody loses sight of it. Whatever else starts one here, such as an
@@ -62,15 +64,30 @@ async function until(met, ms) {
 // project, and `look` from any.
 const ask = (port, order, ms = 2 * READY_MS) => new Promise((done) => {
   let said = "";
-  const pipe = connect(`${PIPES}${PIPE}${port}`, () => pipe.write(`${JSON.stringify({ order, from: who(), root: canonicalPath(ROOT) })}\n`));
+  const pipe = connect(pipeOf(port), () => pipe.write(`${JSON.stringify({ order, from: who(), root: ROOT })}\n`));
   pipe.setTimeout(ms, () => pipe.destroy()).setEncoding("utf8").on("data", (text) => { said += text; }).on("error", () => done(null)).on("close", () => done(said.trim() || null));
 });
+
+// The pipe a keeper takes orders on. There's one for each port, so of two that start at once, one fails here.
+async function openPipe(port) {
+  const pipe = createServer();
+  const listen = () => new Promise((ready, failed) => pipe.once("error", failed).listen(pipeOf(port), ready));
+  mkdirSync(PC_FOLDER, { recursive: true });
+  try { await listen(); } catch (e) {
+    // Outside Windows, a keeper that was killed leaves its pipe behind.
+    if (WINDOWS || e.code !== "EADDRINUSE" || await ask(port, "look", LOOK_MS) !== null) throw e;
+    rmSync(pipeOf(port), { force: true });
+    await listen();
+  }
+  return pipe;
+}
 
 // Runs the server until it's told to end. In a terminal it outlives a stop, so the next start is there too.
 async function keep(name, { run, port }) {
   const watched = process.stdout.isTTY === true;
-  mkdirSync(dirname(fromRoot(LOG)), { recursive: true });
-  const log = createWriteStream(fromRoot(LOG));
+  const orders = await openPipe(port);
+  // The server goes on without a log that can't be written.
+  const log = createWriteStream(LOG).on("error", () => {});
   const show = (text) => { process.stdout.write(text); log.write(stripVTControlCharacters(text)); };
   let child = null;
   let state = "starting";
@@ -86,6 +103,7 @@ async function keep(name, { run, port }) {
   const end = (code) => { kill(); log.end(() => process.exit(code)); };
 
   async function start(from) {
+    if (await answers(port)) { now(`not started ${from}, since something else answers on port ${port}`); return; }
     // It runs the same whoever starts it, since some servers act differently under an AI.
     const env = { ...process.env, CLAUDECODE: undefined, ...(watched ? { FORCE_COLOR: "1" } : {}) };
     const mine = spawn(run, { cwd: ROOT, env, shell: true, stdio: [watched ? "inherit" : "ignore", "pipe", "pipe"], windowsHide: !watched, detached: !WINDOWS });
@@ -103,8 +121,8 @@ async function keep(name, { run, port }) {
   }
   async function stop(from) {
     kill();
-    await until(async () => !await answers(port), FREE_MS);
-    now(`stopped ${from}`);
+    const free = await until(async () => !await answers(port), FREE_MS);
+    now(`stopped ${from}${free ? "" : `, but something still answers on port ${port}`}`);
   }
 
   // One after the other, except a look at how things are.
@@ -116,18 +134,20 @@ async function keep(name, { run, port }) {
   };
   const orderIn = (line) => { try { return JSON.parse(line); } catch { return {}; } };
   let turn = Promise.resolve();
-  const orders = createServer((pipe) => pipe.setEncoding("utf8").on("error", () => {}).once("data", (line) => {
+  orders.on("connection", (pipe) => pipe.setEncoding("utf8").on("error", () => {}).once("data", (line) => {
     const { order = "", from, root } = orderIn(line);
-    if (order !== "look" && root !== canonicalPath(ROOT)) { pipe.end(`Port ${port} belongs to ${name}, in ${ROOT}. Give this project one of its own\n`); return; }
+    if (order !== "look" && !(root && isSamePlace(root, ROOT))) { pipe.end(`Port ${port} belongs to ${name}, in ${ROOT}. Give this project one of its own\n`); return; }
     if (Object.hasOwn(does, order)) turn = turn.then(() => does[order](from));
     const leaves = !watched && ["stop", "move"].includes(order);
     (["status", "look"].includes(order) ? Promise.resolve() : turn).then(() => pipe.end(order === "move" && leaves ? "" : `${name}: ${state}\n`, () => { if (leaves) end(0); }));
   }));
-  // Outside Windows, a keeper that was killed leaves its pipe behind.
-  if (!WINDOWS) rmSync(`${PIPES}${PIPE}${port}`, { force: true });
-  await new Promise((ready, failed) => orders.on("error", failed).listen(`${PIPES}${PIPE}${port}`, ready));
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) process.on(signal, () => end(0));
   turn = start(who());
+}
+
+// The ports of all keepers on this PC. Outside Windows, their folder comes with the first one.
+function keepers() {
+  try { return readdirSync(PIPES).filter((pipe) => pipe.startsWith(PIPE)).map((pipe) => pipe.slice(PIPE.length)); } catch { return []; }
 }
 
 function lastLines(path) {
@@ -143,18 +163,22 @@ function lastLines(path) {
 export async function cmdServer({ project_name: name, server }, order = "status") {
   if (typeof server?.run !== "string" || !Number.isInteger(server.port)) { console.log(HOW); process.exitCode = 1; return; }
   const { port } = server;
-  if (order === "log") { console.log(existsSync(fromRoot(LOG)) ? lastLines(fromRoot(LOG)) : `${name}: there's no ${LOG} yet`); return; }
+  if (order === "log") { console.log(isFile(LOG) ? lastLines(LOG) : `${name}: there's no log yet`); return; }
 
   // Started in a terminal, it moves there from a keeper that has none, so it's where people look for it.
   const moves = order === "start" && process.stdout.isTTY === true;
   const said = await ask(port, moves ? "move" : order);
   if (moves) await until(async () => said !== null || await ask(port, "status", LOOK_MS) === null, FREE_MS);
-  if (said !== null) console.log(said);
-  else if (await answers(port)) { console.log(`${name}: something else answers on port ${port}. This command didn't start it, so it can't stop it either`); process.exitCode = 1; }
+  if (said !== null) {
+    console.log(said);
+    // Another project's keeper only says whose port it is, and a server that was started has to run.
+    if (!said.startsWith(`${name}: ${["start", "restart"].includes(order) ? "running at " : ""}`)) process.exitCode = 1;
+  } else if (await answers(port)) { console.log(`${name}: something else answers on port ${port}. This command didn't start it, so it can't stop it either`); process.exitCode = 1; }
   else if (order === "start") { await keep(name, server); return; }
+  else if (order === "restart") { console.log(`${name}: not running, so there's nothing to restart. \`server start\` starts it, and keeps its terminal`); process.exitCode = 1; }
   else console.log(`${name}: not running`);
 
   if (order !== "status") return;
-  const others = readdirSync(PIPES).filter((pipe) => pipe.startsWith(PIPE) && pipe !== `${PIPE}${port}`).map((pipe) => ask(pipe.slice(PIPE.length), "look", LOOK_MS));
+  const others = keepers().filter((other) => other !== String(port)).map((other) => ask(other, "look", LOOK_MS));
   for (const other of await Promise.all(others)) if (other !== null) console.log(`Also on this PC, ${other}`);
 }

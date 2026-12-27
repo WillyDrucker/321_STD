@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { runExposureChecks } from "../AIDOCS/tools/lib/doctorExposure.mjs";
+import { runExposureChecks } from "../AIDOCS/tools/lib/exposure.mjs";
 import { measured } from "../AIDOCS/tools/lib/scan.mjs";
 
 test("it publishes no secret, nothing private and nobody's folder", () => {

@@ -46,6 +46,7 @@ test("a file that's gone, or a folder in its place, is an error, one the project
 });
 
 test("notes that lost their shape are an error", async () => {
+  await altered("SESSION", (t) => t.replace("## Current State", "## Current_State"), clean);
   await altered("MEMORY", (t) => t.replace("## Stack", "## Tools"), () => finds(/error: \[Notes\] MEMORY: missing ## Stack/));
   await altered("SESSION", (t) => t.replace("## Current State", "## Now"), () => finds(/SESSION: missing ## Current State/));
   await altered("SESSION", (t) => `${t}\n## LIFO\n\n- [+] Hidden below\n`, () => finds(/SESSION: ## LIFO is there twice, and only the first one counts\. Make them one/));
@@ -57,7 +58,8 @@ test("notes that lost their shape are an error", async () => {
 test("AGENTS.md has to say where the rules and the skills are, for an AI that isn't Claude", async () => {
   await altered("AGENTS.md", (t) => t.replace(/## Rules[\s\S]*?(?=## Only here)/, ""), () => finds(/^warning: \[Rules and skills\] AGENTS\.md doesn't say that the shared rules are in \.claude\/rules\/321_STD/m, { code: 0 }));
   await altered("AGENTS.md", (t) => t.replaceAll(SKILLS, "somewhere"), () => finds(/AGENTS\.md doesn't say that the skills are folders in \.claude\/skills/, { code: 0 }));
-  await altered("CLAUDE.md", () => "# Ours\n\nBe brief.\n", () => finds(/^warning: \[Rules and skills\] CLAUDE\.md doesn't load AGENTS\.md, so Claude never sees it\./m, { code: 0 }));
+  // Claude reads CLAUDE.md in its place.
+  await altered("CLAUDE.md", () => "# Ours\n\nBe brief.\n", () => finds(/^warning: \[Rules and skills\] there's no CLAUDE\.md that loads AGENTS\.md, so Claude may never see it\./m, { code: 0 }));
   await altered("CLAUDE.md", (t) => `# Ours\n\n${t}`, clean);
   await altered("CLAUDE.md", () => p.read("AGENTS.md"), clean);
   const q = await project("NoRules");

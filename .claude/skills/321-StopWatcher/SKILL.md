@@ -7,8 +7,8 @@ argument-hint: "[-FULL]"
 
 **Purpose:** Stop watching the code page, and leave it as it is.
 
-1. Answer what was already picked up, or say that it's still waiting and where.
-2. Stop the watch command with TaskStop.
+1. Stop the watch command with TaskStop.
+2. Answer what was already picked up and delete it, or say that it's still waiting and where.
 3. Say in one line that it stopped, and that new messages wait for the next `/321-StartWatcher`.
 
-`-FULL` first collects what still waits on the page and answers it here in the chat, since the page is about to go. Then it takes the answer there down and the project off the page, and deletes `AIDOCS/ENV/<PROJECT>_ENV_CODE.md`, which has the commands for all that, unless the project keeps more in it.
+With `-FULL`, there's no next time, so nothing may stay waiting. After step 1, answer here in the chat what was picked up and what's still on the page. Then take the answer there down and the project off the page. If the page refuses, a message still waits there, so answer that one first. Delete `AIDOCS/ENV/<PROJECT>_ENV_CODE.md` last, since it has the commands for all that, unless the project keeps more in it.

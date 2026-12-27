@@ -23,7 +23,7 @@ export const COMMANDS = {
   },
   scan: {
     run: cmdScan,
-    about: "List what a script can find for an audit: long files and comments, doc links that lead nowhere, damaged text, identical files and names that say nothing, then what's only worth a look. What the audit file has settled stays off. It never judges, so it always exits 0.",
+    about: "List what a script can find for an audit: long files and comments, doc links that lead nowhere, damaged text, identical files and names that say nothing, then what's only worth a look. What the audit file has settled stays off. It never judges, so nothing it finds fails it.",
   },
   server: {
     run: cmdServer,

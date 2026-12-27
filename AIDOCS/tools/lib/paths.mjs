@@ -2,7 +2,7 @@
 
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // The project's folder, three up from AIDOCS/tools/lib.
@@ -60,28 +60,30 @@ export function readNote(index, note) {
   return isFile(path) ? readFileSync(path, "utf8") : null;
 }
 
+// The folder itself, or the nearest one above it that's there.
+export const nearestFolder = (path) => (existsSync(path) || dirname(path) === path ? path : nearestFolder(dirname(path)));
+
 // The path with its longest existing part resolved (links, junctions) and the rest put back.
-export function canonicalPath(path) {
-  let there = resolve(path);
-  const rest = [];
-  while (!existsSync(there)) {
-    rest.unshift(basename(there));
-    const parent = dirname(there);
-    if (parent === there) break;
-    there = parent;
-  }
-  try { there = realpathSync(there); } catch { /* the path as written has to do */ }
-  return join(there, ...rest);
+function canonicalPath(path) {
+  const there = nearestFolder(resolve(path));
+  let real = there;
+  try { real = realpathSync(there); } catch { /* the path as written has to do */ }
+  return join(real, relative(there, resolve(path)));
 }
+
+// Whether two paths lead to the same place, however they're written. Windows takes c: for C:, and so does this.
+export const isSamePlace = (one, other) => relative(canonicalPath(one), canonicalPath(other)) === "";
 
 // Whether a path in the project is really there, with no link on the way. Every write that a registry, a
 // name or an update decides goes through this, so none of them can land anywhere else.
 export const inPlace = (root, rel) => relative(canonicalPath(root), canonicalPath(join(root, rel))).replaceAll("\\", "/") === rel;
 
-// Claude Code's own folder for a project, where its transcripts are. It's named after the project's path:
-// every character but a letter or a digit is a "-", and the drive letter is lowercase here. STD321_HOME
-// stands in for the user's home, so the tests never touch the real one.
-export function claudeProjectDir(root) {
-  const key = resolve(root).replace(/^[A-Z](?=:)/, (drive) => drive.toLowerCase()).replace(/[^A-Za-z0-9]/g, "-");
-  return join(process.env.STD321_HOME || homedir(), ".claude", "projects", key);
-}
+// What belongs to this PC and to no project, such as the logs of the dev servers.
+export const PC_FOLDER = join(homedir(), ".321");
+
+// A folder's whole path as one name, with a "-" for every character but a letter or a digit, the way Claude Code
+// names what it keeps for a project. The drive letter is lowercase here.
+export const pathAsName = (folder) => resolve(folder).replace(/^[A-Z](?=:)/, (drive) => drive.toLowerCase()).replace(/[^A-Za-z0-9]/g, "-");
+
+// Where Claude Code keeps the transcripts of its sessions in a project.
+export const transcriptFolder = (root) => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects", pathAsName(root));

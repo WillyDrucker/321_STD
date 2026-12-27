@@ -2,17 +2,13 @@
 // own stays as it is through both.
 
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { join, parse } from "node:path";
 import { test } from "node:test";
 
-import { newer, project, REAL, REGISTRY, RULES, SKILLS } from "./lib/project.mjs";
+import { done, IN_ORDER, newer, project, REAL, real, REGISTRY, RULES, SKILLS } from "./lib/project.mjs";
 
-const ORDER = "doctor: everything is in order.\n";
 const shipped = readdirSync(join(REAL, SKILLS)).sort();
-const real = (rel) => readFileSync(join(REAL, rel), "utf8");
-const done = async (running) => { const { code, out } = await running; assert.equal(code, 0, out); return out; };
 const refused = async (running, why, code = 20) => { const r = await running; assert.equal(r.code, code, r.out); assert.match(r.out, why); };
 
 // A skill, a rule and own steps like the ones a project adds, and what its registry lists for them.
@@ -32,12 +28,13 @@ test("a new project gets every file, with its name in each, and a repository", a
   assert.deepEqual(readdirSync(p.at(".claude/rules")), ["321_STD"], "321_STD's own rules stay in 321_STD");
   assert.ok(!Object.values(laid).some((text) => text.includes("PROJECTNAME")));
   assert.deepEqual(p.index(), { project_name: "321New", privacy: "private", engine: { version: JSON.parse(real("package.json")).version, skills: shipped } });
-  assert.ok(p.has(".git") && p.has(".gitignore") && p.has("CLAUDE.md"));
+  assert.ok(p.has(".git") && p.has(".gitignore"));
+  assert.equal(p.read("CLAUDE.md").trim(), "@AGENTS.md", "Claude reads this one, and it only sends it there");
   assert.match(p.installed, /Now follow AIDOCS\/321New_SETUP\.md in .*321New\. It's the second half of the install\.\n$/);
   assert.deepEqual(readdirSync(p.base), ["321New"], "nothing in the user's home");
   assert.match((await p.engine("doctor")).out, /^warning: \[Setup\] the setup isn't finished\. Follow AIDOCS\/321New_SETUP\.md to its end\ndoctor: 0 errors, 1 warning\.\n$/);
   p.remove("SETUP");
-  assert.equal(await done(p.engine("doctor")), ORDER);
+  assert.equal(await done(p.engine("doctor")), IN_ORDER);
   assert.match(await done(p.setup()), /^321_STD: 321New is up to date, at \d+\.\d+\.\d+\.\ndoctor: everything is in order\.\n$/);
   p.remove("MEMORY");
   await refused(p.setup(), /is up to date[^\n]*\nerror: \[Notes\] MEMORY: there's no file/);
@@ -51,29 +48,30 @@ test("a project that was there keeps its files, and gets the ones and the ignore
   assert.ok(p.has("MEMORY") && !p.has(".git"), "a folder with files in it gets no repository");
   assert.match(p.installed, /already there, and left as they are: AGENTS\.md\n {2}\.gitignore: added the lines it lacked/);
   const ignored = p.read(".gitignore").split("\n");
-  assert.deepEqual(ignored.slice(0, 6), [".env", "TEMP/", "ours/", "", "# What 321_STD keeps on this PC", "AIDOCS/ENV/**/*.key"]);
-  assert.deepEqual([".env", "TEMP/", ".mcp.json", "node_modules/", ""].map((line) => ignored.filter((one) => one === line).length), [1, 1, 1, 0, 2]);
+  assert.deepEqual(ignored.slice(0, 2), ["# What 321_STD keeps on this PC", "AIDOCS/ENV/**/*.key"]);
+  assert.deepEqual(ignored.slice(-4), ["", ".env", "TEMP/", "ours/"], "its own lines come last, so they decide");
+  assert.deepEqual([".env", "TEMP/", ".mcp.json", "node_modules/", ""].map((line) => ignored.filter((one) => one === line).length), [1, 1, 1, 0, 1]);
   p.git("init", "-q");
   for (const rel of [".mcp.json", "TEMP/x.txt", "AIDOCS/ENV/site.key", "WDDOCS/SESSION_HANDOFF.md"]) p.write(rel, "x\n");
   assert.match((await p.engine("doctor")).out, /\ndoctor: 0 errors, 2 warnings\.\n$/, "a commit would take none of them");
   assert.equal(p.read(`${SKILLS}/321-Update/SKILL.md`), real(`${SKILLS}/321-Update/SKILL.md`));
-  const [, , kept] = p.installed.match(/replaced, with the old text in (TEMP\/before-update\/\d{8}-\d{4}): (.*321-Update\/SKILL\.md.*OLD\.md)\n/);
+  const [, , kept] = p.installed.match(/replaced, with the old text in (TEMP\/BEFORE-UPDATE\/\d{8}-\d{4}): (.*321-Update\/SKILL\.md.*OLD\.md)\n/);
   assert.ok(kept.includes("OLD.md") && !p.has(`${RULES}/OLD.md`));
-  const [folder] = readdirSync(p.at("TEMP/before-update")).filter((name) => name !== ".gitignore");
-  assert.equal(p.read(`TEMP/before-update/${folder}/claude/skills/321-Update/SKILL.md`), "Update our own app.\n");
-  assert.deepEqual([p.read("TEMP/before-update/.gitignore"), p.has("TEMP/.gitignore")], ["*\n", false], "the project's TEMP is its own");
+  const [folder] = readdirSync(p.at("TEMP/BEFORE-UPDATE"));
+  assert.equal(p.read(`TEMP/BEFORE-UPDATE/${folder}/claude/skills/321-Update/SKILL.md`), "Update our own app.\n");
+  assert.deepEqual([p.read(`TEMP/BEFORE-UPDATE/${folder}/.gitignore`), p.has("TEMP/BEFORE-UPDATE/.gitignore"), p.has("TEMP/.gitignore")], ["*\n", false, false], "the project's TEMP is its own");
 });
 
 test("a project can go without the shared rules, and no update brings them", async () => {
   const p = await project("NoRules", { args: ["--no-rules"] });
   assert.doesNotMatch(p.read("AGENTS.md"), /321_STD/);
   assert.match(p.read("AGENTS.md"), /## Rules\n\n- This project's rules are in \.claude\/rules\. [^\n]*\n\n## Only here/, "the project's own are still named");
-  assert.equal(await done(p.from(newer())), "321_STD: NoRules, 0.4.0 -> 9.9.9\ndoctor: everything is in order.\n".replace("0.4.0", JSON.parse(real("package.json")).version));
+  assert.equal(await done(p.from(newer())), `321_STD: NoRules, ${JSON.parse(real("package.json")).version} -> 9.9.9\n${IN_ORDER}`);
   assert.ok(!p.has(".claude/rules"));
   const dropped = await project("Dropped", { git: true });
   dropped.remove(RULES);
   dropped.write("AGENTS.md", dropped.read("AGENTS.md").replace(/^- The shared rules are .*\n- If AGENTS\.md or one of .*$/m, "- This project's rules are in .claude/rules. Read them first."));
-  assert.equal(await done(dropped.engine("doctor")), ORDER);
+  assert.equal(await done(dropped.engine("doctor")), IN_ORDER);
   await done(dropped.from(newer()));
   assert.ok(!dropped.has(RULES));
 });
@@ -131,20 +129,20 @@ test("a shared file the project changed is named by doctor, then by the update, 
   const texts = Object.fromEntries([skill, rule, extra].map((rel) => [rel, p.read(rel)]));
   const out = await done(p.setup());
   assert.match(out, /^321_STD: Changed, \d+\.\d+\.\d+\n {2}new or changed: NAMING\.md, \/321-AutoPush, one script\n {2}gone: OURS\.md\n/);
-  assert.match(out, /the project had changed these itself, so see what still counts: .*NAMING\.md.*AutoPush.*OURS\.md\n {2}the old text of 3 is in TEMP\/before-update\//);
-  const [folder] = readdirSync(p.at("TEMP/before-update")).filter((name) => name !== ".gitignore");
-  for (const [rel, text] of Object.entries(texts)) assert.equal(p.read(`TEMP/before-update/${folder}/${rel.replace(/^\./, "")}`), text, rel);
+  assert.match(out, /the project had changed these itself, so see what still counts: .*NAMING\.md.*AutoPush.*OURS\.md\n {2}the old text of 3 is in TEMP\/BEFORE-UPDATE\//);
+  const [folder] = readdirSync(p.at("TEMP/BEFORE-UPDATE"));
+  for (const [rel, text] of Object.entries(texts)) assert.equal(p.read(`TEMP/BEFORE-UPDATE/${folder}/${rel.replace(/^\./, "")}`), text, rel);
   // Claude would follow a rule in there again if it found it.
-  assert.ok(!p.has(`TEMP/before-update/${folder}/.claude`));
+  assert.ok(!p.has(`TEMP/BEFORE-UPDATE/${folder}/.claude`));
   assert.equal(p.read(skill), real(skill));
-  assert.equal(await done(p.engine("doctor")), ORDER);
+  assert.equal(await done(p.engine("doctor")), IN_ORDER);
 });
 
 test("without git to bring it back, the old text of all that's replaced is kept", async () => {
   const p = await project("NoGit");
   rmSync(p.at(".git"), { recursive: true, force: true });
   const out = await done(p.from(newer((next) => next.write(`${RULES}/CODE.md`, "# New\n"))));
-  assert.match(out, /new or changed: CODE\.md\n {2}the old text of 1 is in TEMP\/before-update\//);
+  assert.match(out, /new or changed: CODE\.md\n {2}the old text of 1 is in TEMP\/BEFORE-UPDATE\//);
 });
 
 test("a project's own skill with the name of a new shared one stops the update, and an unfinished update doesn't", async () => {
@@ -166,8 +164,8 @@ test("two updates in the same minute keep both old texts", async () => {
     p.write(`${RULES}/CODE.md`, text);
     await done(p.setup());
   }
-  const folders = readdirSync(p.at("TEMP/before-update")).filter((name) => name !== ".gitignore").sort();
-  assert.deepEqual(folders.map((folder) => p.read(`TEMP/before-update/${folder}/claude/rules/321_STD/CODE.md`)), ["first\n", "second\n", "third\n"]);
+  const folders = readdirSync(p.at("TEMP/BEFORE-UPDATE")).sort();
+  assert.deepEqual(folders.map((folder) => p.read(`TEMP/BEFORE-UPDATE/${folder}/claude/rules/321_STD/CODE.md`)), ["first\n", "second\n", "third\n"]);
 });
 
 test("a shared file whose name changed its capitals comes back under today's name", async () => {
@@ -186,6 +184,27 @@ test("a name in the registry that no shared skill has points an update at nothin
   p.registry((index) => { index.engine.skills.push("", "..", "../../docs", "release-notes", 42); });
   await done(p.setup());
   for (const [rel, text] of Object.entries(OWN)) assert.equal(p.read(rel), text, rel);
+  assert.deepEqual(p.index().engine.skills, shipped);
+});
+
+test("an update that broke off while it changed the rules brings them on the next run", async () => {
+  const p = await project("Broke", { git: true });
+  const std = newer((next) => {
+    for (const rule of readdirSync(next.at(RULES))) { next.write(`${RULES}/NEW-${rule}`, "# New\n"); next.remove(`${RULES}/${rule}`); }
+    next.write("AIDOCS/tools/lib/fresh.mjs", "export {};\n");
+  });
+  // The disk is full, once the old rules are gone and before a new one is there.
+  p.env.NODE_OPTIONS = `--import=data:text/javascript,${encodeURIComponent('import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module"; fs.cpSync = () => { throw new Error("no space left"); }; syncBuiltinESMExports();')}`;
+  await refused(p.from(std), /no space left\. If anything changed already, running this again finishes it\./);
+  assert.ok(!p.has(`${RULES}/CODE.md`) && !p.has(`${RULES}/NEW-CODE.md`));
+  p.env.NODE_OPTIONS = "";
+  await done(p.from(std));
+  assert.ok(p.has(`${RULES}/NEW-CODE.md`));
+});
+
+test("a file beside the shared skills, such as the one a Mac leaves, is no skill", async () => {
+  const p = await project("Finder");
+  await done(p.from(newer((next) => next.write(`${SKILLS}/.DS_Store`, "x"))));
   assert.deepEqual(p.index().engine.skills, shipped);
 });
 
@@ -211,7 +230,7 @@ test("a copy from before this way of updating is refused, and set up anew once i
 
 test("what can't be a project's folder or name is refused before anything is written", async () => {
   const p = await project("Refusals");
-  await refused(p.setupAt(homedir()), /is no project's folder/);
+  await refused(p.setupAt(p.base), /is no project's folder/);
   await refused(p.setupAt(parse(p.root).root), /is no project's folder/);
   await refused(p.setupAt(REAL), /this is 321_STD itself/);
   for (const name of ["_foo", "a b", "", "ü"]) await refused(p.setupAt(join(p.base, "other"), "--name", name), /can't be a project's name/);
@@ -219,7 +238,7 @@ test("what can't be a project's folder or name is refused before anything is wri
   await refused(p.setupAt(join(p.base, "other"), "--dryrun"), /Unknown option '--dryrun'[\s\S]*--dry-run/, 2);
   await refused(p.setupAt(join(p.base, "other"), "again"), /One folder at a time, not 2/, 2);
   await refused(p.setup("--no-rules"), /this project is set up already, and --no-rules is only for a new one/);
-  await refused(p.setup("--public", "--private"), /--public or --private, not both/, 2);
+  await refused(p.setup("--public", "--private"), /Only one of --public, --private and --local/, 2);
   assert.deepEqual(readdirSync(p.base), ["Refusals"]);
   p.write(REGISTRY, "{");
   await refused(p.setup(), /JSON/);
@@ -239,7 +258,7 @@ test("a link in the way stops an install and an update before anything changes",
   const p = await project("Linked", { git: true });
   const outside = join(p.base, "elsewhere");
   mkdirSync(outside);
-  for (const [link, std] of [[RULES, newer()], [`${SKILLS}/321-Tidy`, newer((next) => next.write(`${SKILLS}/321-Tidy/SKILL.md`, "new\n"))], ["TEMP", newer((next) => next.write(`${RULES}/CODE.md`, "# New\n"))]]) {
+  for (const [link, std] of [[".gitignore", newer()], [RULES, newer()], [`${SKILLS}/321-Tidy`, newer((next) => next.write(`${SKILLS}/321-Tidy/SKILL.md`, "new\n"))], ["TEMP", newer((next) => next.write(`${RULES}/CODE.md`, "# New\n"))]]) {
     if (p.has(link)) p.remove(link);
     symlinkSync(outside, p.at(link), "junction");
     const index = p.read(REGISTRY);

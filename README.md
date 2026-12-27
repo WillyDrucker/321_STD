@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. **A session starts.** Claude loads `AGENTS.md` and the rules, and reads SESSION and MEMORY. It knows where things stand and how the project works.
+1. **A session starts** in the project's folder. Claude loads `AGENTS.md` and the rules, and reads SESSION and MEMORY. It knows where things stand and how the project works.
 2. **You work.** Nothing runs on the side.
 3. **`/321-Update`** goes through what was said since the last one and brings the notes up to date. `/321-AutoPush` does the same first, then checks, commits and pushes.
 4. **The next session** starts at 1 and takes over from there.
@@ -45,7 +45,7 @@ AIDOCS/
   MY_PROJECT_IDEAS.md
   MY_PROJECT_AUTO-PUSH.md      how this project ships
   MY_PROJECT_DEV-AUDIT.md      what an audit holds it to
-  _index.json                  the project's name, and what came from 321_STD
+  _index.json                  the project's name and settings, and what came from 321_STD
   tools/                       the scripts
 .claude/
   rules/321_STD/               the shared rules, explained below
@@ -54,9 +54,9 @@ AIDOCS/
 
 Longer documents go in `WDDOCS/` and scratch files in `TEMP/`, which git ignores. Both folders come with their first file.
 
-A private project keeps all of that in git. In a public one, the notes, the rules and `WDDOCS` stay on your machine, and `doctor` checks that git isn't about to publish them. A rule of your own that's meant for everyone goes in with `git add -f`, and `doctor` leaves that to you.
+A private project keeps all of that in git. In a public one, the notes, the rules and `WDDOCS` stay on your machine, and `doctor` checks that git isn't about to publish them. A rule of your own that's meant for everyone goes in with `git add -f`, and `doctor` leaves that to you. A project that must never leave your PC can be local. Git keeps all of it there too, and refuses every push but one to a folder or a drive, so nobody sends it out by mistake.
 
-The install asks the repository's host which one it is, so you don't have to say. On no host yet, it counts as private. If that isn't right, or a project changes sides later, run the line from above with `--public` or `--private`.
+The install asks the repository's host whether it's public or private, so you don't have to say. On no host yet, it counts as private, and if the host doesn't say, the notes stay off git. If that isn't right, or a project changes sides later, run the line from above with `--public`, `--private` or `--local`.
 
 ### The notes
 
@@ -76,7 +76,7 @@ Short rules and a list of nudges: who may push and when, names, comments, docume
 
 ### The dev server
 
-A project can have one, on a port of its own, that starts when you open the project in VS Code. It runs in a terminal you can see. From anywhere else, `node AIDOCS/tools/engine.mjs server` takes `status`, `log`, `restart`, `stop` and `start`, so you and your assistant always know whether it's running and who stopped it. In a project that hasn't set one up yet, it says what to add.
+A project can have one, on a port of its own, that starts when you open the project in VS Code. It runs in a terminal you can see. From anywhere else, `node AIDOCS/tools/engine.mjs server` takes `status`, `log`, `restart`, `stop` and `start`, so you and your assistant always know whether it's running and who stopped it. Its log is in `.321` in your home folder, since a server that watches the project would start over at every line. In a project that hasn't set one up yet, the command says what to add.
 
 ## Skills
 
@@ -94,7 +94,7 @@ A project can have one, on a port of its own, that starts when you open the proj
 
 ## Adding your own
 
-The shared skills, rules and scripts are the same in every project, and an update replaces them. Everything of your project's own has a place next to them, and no update touches it:
+The shared skills, rules and scripts are the same in every project, and an update replaces them. Everything of your project's own has a place next to them, and no update takes it away:
 
 | What | Where it goes |
 |---|---|
@@ -108,7 +108,7 @@ The shared skills, rules and scripts are the same in every project, and an updat
 | The dev server | `server` in the registry, which is `_index.json` in `AIDOCS` |
 | A longer document | `WDDOCS/` |
 
-If a shared file did get changed in your project, `doctor` says so. The next update names it and keeps the old text in `TEMP/before-update`, so nothing you wrote is lost.
+If a shared file did get changed in your project, `doctor` says so. The next update names it and keeps the old text in `TEMP/BEFORE-UPDATE`, so nothing you wrote is lost.
 
 ## The plugin
 
@@ -120,7 +120,7 @@ It's there in every folder, with or without 321_STD. It adds `/321-Install` and 
 
 ## Staying up to date
 
-`/321-UpdateSync` brings in new skills, rules and scripts. It runs the same line as an install, which updates a project that has 321_STD already.
+`/321-UpdateSync` brings in new skills, rules and scripts. It runs the same line as an install, which updates a project that has 321_STD already. Where a new version keeps more off git, your `.gitignore` gets those lines at its top, so your own still have the last word.
 
 `node AIDOCS/tools/engine.mjs help` explains what the scripts can do.
 

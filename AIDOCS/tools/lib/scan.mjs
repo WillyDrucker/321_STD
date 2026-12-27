@@ -1,12 +1,12 @@
 // scan.mjs - what a script can find for an audit, backing the `scan` command, so nobody reads a file for it.
 // It goes through every file somebody wrote, leaves out what the audit file has settled, and lists the
-// rest in two groups. It never judges, so it always exits 0.
+// rest in two groups. It never judges, so nothing it finds fails it.
 
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { filesMatching, publishableFiles } from "./git.mjs";
-import { findSectionBounds } from "./markdown.mjs";
+import { sectionBounds } from "./markdown.mjs";
 import { TO_LOOK_AT, TO_SETTLE } from "./measures.mjs";
 import { notePath, readNote, readText, ROOT, sharedFolders } from "./paths.mjs";
 
@@ -15,7 +15,7 @@ const MAX_BYTES = 1 << 20;
 const ROWS = 40;
 
 // Generated data, which no one writes by hand.
-const EXEMPT = ["**/package-lock.json", "**/pnpm-lock.yaml", "**/yarn.lock", "**/*.min.*", "**/*.map"];
+const EXEMPT = /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$|\.min\.[^/]*$|\.map$/;
 const WALK_SKIP = new Set([".git", "node_modules", "TEMP", "dist", "build", "out"]);
 // A file whose opening comment claims a tool wrote it (worker types, a generated client) is no
 // one's authored text. The comment must open with the claim, and a Markdown heading is no comment.
@@ -34,16 +34,18 @@ function walk(rel = "", out = []) {
   return out;
 }
 
-// Every listed path, and the authored text files among them. The ones in a folder that's passed over
-// stay known to a doc's links and out of every measure.
+const isThere = (rel) => { try { return lstatSync(join(ROOT, rel)) !== undefined; } catch { return false; } };
+
+// Every path that's there, and the authored text files among them. The ones in a folder that's passed over
+// stay known to a doc's links and out of every measure. Git still lists a file whose deletion isn't staged.
 function authoredFiles(passedOver) {
-  const listed = publishableFiles(ROOT)?.files ?? walk();
-  const exempt = filesMatching(ROOT, EXEMPT) ?? new Set();
+  const listed = (publishableFiles(ROOT)?.files ?? walk()).filter(isThere);
   const files = [];
   for (const rel of listed) {
-    if (exempt.has(rel) || passedOver.some((folder) => rel.startsWith(`${folder}/`))) continue;
+    if (EXEMPT.test(rel) || passedOver.some((folder) => rel.startsWith(`${folder}/`))) continue;
     const text = readText(join(ROOT, rel), MAX_BYTES);
-    if (text === null) continue;
+    // A PDF opens like a text, and its first null byte comes late or never.
+    if (text === null || text.includes("\0") || text.startsWith("%PDF-")) continue;
     const lines = text.split(/\r?\n/);
     if (!generated(rel, lines)) files.push({ rel, text, lines });
   }
@@ -61,12 +63,13 @@ export function measured(passedOver) {
 // has the measure's name, and it covers each file, folder or glob it has in backticks.
 function settledFor(index) {
   const lines = (readNote(index, "DEV-AUDIT") ?? "").split(/\r?\n/);
-  const at = findSectionBounds(lines, "Settled exceptions");
-  const bullets = at ? lines.slice(at.startIdx, at.endIdx).filter((line) => /^\s*[-*] /.test(line)) : [];
+  const at = sectionBounds(lines, "Settled exceptions");
+  const bullets = at ? lines.slice(at.start, at.end).filter((line) => /^\s*[-*] /.test(line)) : [];
   return (name) => {
     const paths = bullets.filter((line) => line.toLowerCase().includes(name)).flatMap((line) => [...line.matchAll(/`([^`]+)`/g)].map(([, path]) => path));
-    const covered = paths.length > 0 ? filesMatching(ROOT, paths.map((path) => (path.endsWith("/") ? `${path}**` : path))) : null;
-    return (rel) => paths.includes(rel) || covered?.has(rel) === true;
+    const folders = paths.map((path) => path.replace(/\/?$/, "/"));
+    const covered = paths.length > 0 ? filesMatching(ROOT, paths) : null;
+    return (rel) => paths.includes(rel) || folders.some((folder) => rel.startsWith(folder)) || covered?.has(rel) === true;
   };
 }
 

@@ -3,18 +3,19 @@
 // itself, so the newest version always does the work. The shared files become a copy of the ones here,
 // and everything else in the project is its own and stays.
 
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { gitExit, idsIn, idsOnDisk } from "./AIDOCS/tools/lib/git.mjs";
-import { canonicalPath, inPlace, readJSON, REGISTRY, ROOT as SOURCE, RULES, saveIndex, sharedFolders, SKILLS, STATE, TOOLS } from "./AIDOCS/tools/lib/paths.mjs";
+import { gitExit, idsIn, idsOnDisk, isRepository } from "./AIDOCS/tools/lib/git.mjs";
+import { checkLockable, lock, needsLock } from "./AIDOCS/tools/lib/lock.mjs";
+import { inPlace, isSamePlace, readJSON, REGISTRY, ROOT as SOURCE, RULES, saveIndex, sharedFolders, SKILLS, STATE, TOOLS } from "./AIDOCS/tools/lib/paths.mjs";
 import { changedHere } from "./AIDOCS/tools/lib/shared.mjs";
 import { fileStamp } from "./AIDOCS/tools/lib/text.mjs";
-import { buildGitignore } from "./setup/gitignore.mjs";
-import { refreshGate, setPrivacy, whoSees } from "./setup/privacy.mjs";
+import { buildGitignore, readIgnore, renewedIgnore } from "./setup/gitignore.mjs";
+import { setPrivacy, whoSees } from "./setup/privacy.mjs";
 
 const USAGE = `npx --yes --allow-git=root github:WillyDrucker/321_STD [folder] [options]
 
@@ -23,21 +24,24 @@ brought up to date.
 
   --public       the notes and the rules stay off git, because everyone can see the repository
   --private      git can take them
-  --dry-run      only say what would change
+  --local        git can take them and refuses to push, because the project never leaves this PC
 
-Without the first two, a new project is what its repository is, and an update changes nothing about it.
+Without one of these, a new project is what its repository is, and an update changes nothing about it.
+
+  --dry-run      only say what would change
 
 Only for a new project:
 
   --name <NAME>  its name, if it isn't the folder's
   --no-rules     go without the shared rules`;
 const ONLY_NEW = ["name", "no-rules"];
+const KINDS = { public: "a public project", private: "private", local: "a project that never leaves this PC" };
 
 const VERSION = readJSON(join(SOURCE, "package.json")).version;
-const SHIPPED = readdirSync(join(SOURCE, SKILLS)).sort();
+const SHIPPED = readdirSync(join(SOURCE, SKILLS), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
 // The name that stands for the project's own in the files a new project gets.
 const TEMPLATE = "PROJECTNAME";
-const KEPT = "TEMP/before-update";
+const KEPT = "TEMP/BEFORE-UPDATE";
 
 function stop(message, code = 20) { console.error(`321_STD: ${message}`); process.exit(code); }
 
@@ -52,8 +56,6 @@ function filesIn(root, folder) {
 
 // The same text, whatever line endings git gave it here.
 const textOf = (path) => { try { return readFileSync(path, "utf8").replaceAll("\r\n", "\n"); } catch { return null; } };
-// Git reads .gitignore as UTF-8, and rewriting any other text would damage it.
-const ignoresOf = (path) => { try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(path)); } catch { throw new Error(`${path} isn't UTF-8 text, so git can't read it. Save it as UTF-8 first`); } };
 const same = (root, rel) => textOf(join(SOURCE, rel)) === textOf(join(root, rel));
 
 // What has to change in the shared folders: the ones there that 321_STD doesn't have, and the files to put
@@ -66,7 +68,7 @@ function planned(root, before, rules) {
   // Windows takes a name in other capitals for the same file, so that one goes and comes back.
   const going = new Set(drop.map((rel) => rel.toLowerCase()));
   const put = ours.filter((rel) => !same(root, rel) || going.has(rel.toLowerCase()));
-  const linked = [...theirs, ...drop, ...put, "AIDOCS", KEPT].find((rel) => !inPlace(root, rel));
+  const linked = [...theirs, ...drop, ...put, "AIDOCS", REGISTRY, ".gitignore", KEPT].find((rel) => !inPlace(root, rel));
   if (linked) throw new Error(`${linked} leads elsewhere through a link`);
   return { drop, put };
 }
@@ -93,13 +95,14 @@ function freshFolder(root) {
 // The shared files as they are here. What's `kept` goes to TEMP first, which git never takes.
 function lay(root, { drop, put }, kept, folder) {
   if (kept.length > 0) {
-    mkdirSync(join(root, KEPT), { recursive: true });
-    writeFileSync(join(root, KEPT, ".gitignore"), "*\n", "utf8");
+    mkdirSync(join(root, folder), { recursive: true });
+    writeFileSync(join(root, folder, ".gitignore"), "*\n", "utf8");
     for (const rel of kept) cpSync(join(root, rel), join(root, oldText(folder, rel)));
   }
   for (const rel of drop) {
     rmSync(join(root, rel));
-    for (let dir = dirname(rel); dir.split("/").length > 2 && readdirSync(join(root, dir)).length === 0; dir = dirname(dir)) rmdirSync(join(root, dir));
+    // The rules' folder stays, since a project without it goes without them.
+    for (let dir = dirname(rel); dir !== RULES && dir.split("/").length > 2 && readdirSync(join(root, dir)).length === 0; dir = dirname(dir)) rmdirSync(join(root, dir));
   }
   for (const rel of put) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
@@ -130,10 +133,12 @@ function update(root, privacy, dryRun) {
 
   const plan = planned(root, before, existsSync(join(root, RULES)));
   if (privacy) index = setPrivacy(index, root, privacy, dryRun);
-  const gate = refreshGate(index, root, true);
+  const ignore = renewedIgnore(index, root);
+  const open = needsLock(index, root);
+  if (open) checkLockable(root);
   const files = [...plan.put, ...plan.drop];
   const engine = { version: VERSION, skills: SHIPPED };
-  if (files.length === 0 && !gate && JSON.stringify(index.engine) === JSON.stringify(engine)) {
+  if (files.length === 0 && ignore === null && !open && JSON.stringify(index.engine) === JSON.stringify(engine)) {
     console.log(`321_STD: ${index.project_name} is up to date, at ${VERSION}.`);
     if (!dryRun) checkUp(root);
     return;
@@ -144,14 +149,16 @@ function update(root, privacy, dryRun) {
   console.log(`321_STD: ${index.project_name}, ${old === VERSION ? VERSION : `${old} -> ${VERSION}`}${dryRun ? ". A dry run, so nothing changed" : ""}`);
   say("new or changed", inShort(plan.put));
   say("gone", inShort(plan.drop));
-  if (gate) console.log("  .gitignore: the lines that keep the notes off git");
+  if (ignore !== null) console.log("  .gitignore: the lines it lacked, for what stays off git");
+  if (open) console.log("  git: the lock on every push to the internet");
   say("the project had changed these itself, so see what still counts", changed);
   if (kept.length > 0) console.log(`  the old text of ${kept.length} ${dryRun ? "would be" : "is"} in ${folder}`);
   if (dryRun) return;
 
-  // The gate first, so nothing private is ever open to the next commit, and the registry last, so a run
+  // The .gitignore first, so nothing private is ever open to the next commit, and the registry last, so a run
   // that stopped halfway starts over.
-  refreshGate(index, root, false);
+  if (ignore !== null) writeFileSync(join(root, ".gitignore"), ignore, "utf8");
+  if (open) lock(root);
   lay(root, plan, kept, folder);
   saveIndex({ ...index, engine }, root);
   checkUp(root);
@@ -166,11 +173,11 @@ async function install(root, { name = basename(root), "no-rules": bare }, asked,
   const seen = asked ?? await whoSees(root);
   // Off git is the side a note can come back from. On no host yet, nobody else can see it.
   const privacy = seen === "unhosted" ? "private" : seen ?? "public";
-  const open = privacy === "public";
+  if (privacy === "local") checkLockable(root);
   const plan = planned(root, [], !bare);
   // .gitignore comes first, so git never sees what it keeps out.
-  const ignore = existsSync(join(root, ".gitignore")) ? ignoresOf(join(root, ".gitignore")) : null;
-  const files = { ".gitignore": buildGitignore(privacy, ignore) };
+  const ignore = readIgnore(root);
+  const files = { ".gitignore": buildGitignore(privacy, ignore, root) };
   for (const file of ["AGENTS.md", "CLAUDE.md", "CHANGELOG.md", ...readdirSync(join(SOURCE, "AIDOCS")).filter((entry) => entry.startsWith(`${TEMPLATE}_`)).map((entry) => `AIDOCS/${entry}`)]) {
     const text = readFileSync(join(SOURCE, file), "utf8");
     files[file.replace(TEMPLATE, name)] = (file === "AGENTS.md" && bare ? withoutRules(text) : text).replaceAll(TEMPLATE, name);
@@ -179,7 +186,7 @@ async function install(root, { name = basename(root), "no-rules": bare }, asked,
   const kept = [...plan.put, ...plan.drop].filter((rel) => existsSync(join(root, rel)));
   const folder = freshFolder(root);
 
-  console.log(`321_STD: ${name}, ${seen === null ? "kept off git for now" : open ? "a public project" : "private"}, at ${VERSION}${dryRun ? ". A dry run, so nothing changed" : ""}`);
+  console.log(`321_STD: ${name}, ${seen === null ? "kept off git for now" : KINDS[privacy]}, at ${VERSION}${dryRun ? ". A dry run, so nothing changed" : ""}`);
   if (seen === null) console.log("  couldn't see whether everyone can see the repository, so git leaves the notes and the rules out. If it's private, run this again with --private");
   if (seen === "unhosted") console.log("  the repository is on no host yet, so git can take the notes and the rules. If everyone will see it there, run this again with --public before the first commit");
   say("already there, and left as they are", there);
@@ -191,8 +198,10 @@ async function install(root, { name = basename(root), "no-rules": bare }, asked,
   mkdirSync(join(root, "AIDOCS"), { recursive: true });
   for (const [rel, text] of Object.entries(files)) if (!there.includes(rel)) writeFileSync(join(root, rel), text, "utf8");
   lay(root, plan, kept, folder);
-  saveIndex({ project_name: name, privacy: open ? "public" : "private", engine: { version: VERSION, skills: SHIPPED } }, root);
-  if (empty && gitExit(root, ["rev-parse", "--is-inside-work-tree"]) !== 0) spawnSync("git", ["-C", root, "init", "--quiet"]);
+  saveIndex({ project_name: name, privacy, engine: { version: VERSION, skills: SHIPPED } }, root);
+  if (empty && !isRepository(root)) execFileSync("git", ["-C", root, "init", "--quiet"], { stdio: ["ignore", "ignore", "pipe"] });
+  if (needsLock({ privacy }, root)) lock(root);
+  if (privacy === "local" && !isRepository(root)) console.log("  there's no repository yet, so nothing is locked. Run this again with --local once there is one");
   console.log(`Now follow AIDOCS/${name}_SETUP.md in ${root}. It's the second half of the install.`);
 }
 
@@ -205,19 +214,19 @@ function projectAbove(folder) {
 async function main() {
   let options, folders;
   try {
-    ({ values: options, positionals: folders } = parseArgs({ allowPositionals: true, options: { name: { type: "string" }, public: { type: "boolean" }, private: { type: "boolean" }, "no-rules": { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" } } }));
+    ({ values: options, positionals: folders } = parseArgs({ allowPositionals: true, options: { name: { type: "string" }, public: { type: "boolean" }, private: { type: "boolean" }, local: { type: "boolean" }, "no-rules": { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" } } }));
     if (folders.length > 1) throw new Error(`One folder at a time, not ${folders.length}.`);
-    if (options.public && options.private) throw new Error("--public or --private, not both.");
+    if (Object.keys(KINDS).filter((kind) => options[kind]).length > 1) throw new Error("Only one of --public, --private and --local.");
   } catch (e) { stop(`${e.message}\n\n${USAGE}`, 2); }
   if (options.help) { console.log(USAGE); return; }
+  if (gitExit(SOURCE, ["--version"]) !== 0) stop("git doesn't run here, and 321_STD needs it. Install it first.");
 
   const root = resolve(folders[0] ?? ".");
-  const place = canonicalPath(root);
-  if (place === canonicalPath(SOURCE)) stop("this is 321_STD itself. Name the project's folder.");
+  if (isSamePlace(root, SOURCE)) stop("this is 321_STD itself. Name the project's folder.");
   // Claude Code reads the skills and rules in the home folder in every project.
-  if (place === canonicalPath(homedir()) || dirname(place) === place) stop(`${root} is no project's folder. Go to the project's, or name it.`);
+  if (isSamePlace(root, homedir()) || dirname(root) === root) stop(`${root} is no project's folder. Go to the project's, or name it.`);
   const dryRun = options["dry-run"] === true;
-  const privacy = ["public", "private"].find((setting) => options[setting]);
+  const privacy = Object.keys(KINDS).find((kind) => options[kind]);
   if (!existsSync(join(root, REGISTRY))) {
     // A shell that happens to stand in a subfolder would get a second one there.
     const above = folders.length === 0 ? projectAbove(root) : null;

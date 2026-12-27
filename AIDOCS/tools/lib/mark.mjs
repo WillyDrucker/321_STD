@@ -3,7 +3,6 @@
 // note, or text past its limit, stops it before a write.
 
 import { archiveOldest, clearOldArchives } from "./archive.mjs";
-import { dependencyNames } from "./dependencies.mjs";
 import { checkLimits, checkShape, newestBullets } from "./notes.mjs";
 import { coveredTo, loadState, saveState, sessionId } from "./state.mjs";
 import { plural } from "./text.mjs";
@@ -16,23 +15,24 @@ export function cmdMark(index) {
   if (issues.length > 0) {
     console.error("mark: fix these and run it again. Nothing was recorded.");
     for (const issue of issues) console.error(`  - ${issue}`);
-    process.exit(13);
+    process.exitCode = 13;
+    return;
   }
 
   const newest = newestBullets(index);
   archiveOldest(index);
   const cleared = clearOldArchives(index);
   if (cleared) console.log(`mark: cleared ${cleared} archive ${plural(cleared, "file", "files")} older than 30 days.`);
-  // The next update reads on from where this session's context did, since a message can land while the
-  // notes are written. A session that read nothing covers nothing, so the start stays.
-  const { read } = state;
+  // The next update goes on from what this session's context showed, since a message can land and a package
+  // come while the notes are written. A session that read nothing covers nothing.
+  const read = state.read?.by === sessionId() ? state.read : { at: new Date(coveredTo(state)).toISOString() };
   saveState({
     update: {
       at: new Date().toISOString(),
-      covered_to: read?.by === sessionId() ? read.at : new Date(coveredTo(state)).toISOString(),
+      covered_to: read.at,
       newest,
-      // A package.json that can't be read right now keeps the last list.
-      dependencies: dependencyNames() ?? state.update?.dependencies,
+      // A package.json that couldn't be read keeps the last list.
+      dependencies: read.dependencies ?? state.update?.dependencies,
     },
   });
   console.log("mark: the update is recorded.");

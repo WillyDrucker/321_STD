@@ -1,22 +1,30 @@
-// project.mjs - a scratch project for a test file: set up by this checkout in a temporary folder, with
-// Claude's home inside it, so a run never touches the real one.
+// project.mjs - a scratch project for a test file: set up by this checkout in a temporary folder that counts
+// as the home folder, so a run never touches the real one. And what more than one test file asks.
 
+import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after } from "node:test";
-import { fileURLToPath } from "node:url";
 
-export const REAL = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-export const RULES = ".claude/rules/321_STD";
-export const SKILLS = ".claude/skills";
-export const REGISTRY = "AIDOCS/_index.json";
+import { REGISTRY, ROOT as REAL, RULES, SKILLS, STATE } from "../../AIDOCS/tools/lib/paths.mjs";
+
+export { REAL, REGISTRY, RULES, SKILLS, STATE };
+export const IN_ORDER = "doctor: everything is in order.\n";
+
+// A git hook that runs the tests hands its own repository on in these, and they'd point a test at it.
+for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
+
+// A text of this checkout, and the output of a run that has to go well.
+export const real = (rel) => readFileSync(join(REAL, rel), "utf8");
+export const done = async (running, why = "a run") => { const { code, out } = await running; assert.equal(code, 0, `${why}: ${out}`); return out; };
 
 const run = (file, args, env, cwd) => new Promise((done) => execFile(process.execPath, [file, ...args], { cwd, env: { ...process.env, ...env } }, (e, out, err) => done({ code: e?.code ?? 0, out: `${out}${err}` })));
 
 function scratch(prefix) {
-  const folder = mkdtempSync(join(tmpdir(), prefix));
+  // A Mac's temporary folder is behind a link, and a script sees where it leads.
+  const folder = mkdtempSync(join(realpathSync(tmpdir()), prefix));
   after(() => rmSync(folder, { recursive: true, force: true }));
   return folder;
 }
@@ -56,19 +64,18 @@ export function newer(change = () => {}) {
 export async function project(name, { git = false, args = [], existing = {}, guide = false } = {}) {
   const base = scratch("321-");
   const root = join(base, name);
-  const env = { STD321_HOME: join(base, "home"), CLAUDE_CODE_SESSION_ID: "", GIT_CEILING_DIRECTORIES: base };
+  const env = { HOME: base, USERPROFILE: base, XDG_CONFIG_HOME: "", CLAUDE_CONFIG_DIR: "", CLAUDE_CODE_SESSION_ID: "", GIT_CEILING_DIRECTORIES: base };
   const p = {
     ...files(root, name),
     root,
     base,
     env,
-    home: env.STD321_HOME,
     engine: (...more) => run(join(root, "AIDOCS/tools/engine.mjs"), more, p.env, root),
     setup: (...more) => p.setupAt(root, ...more),
     setupAt: (folder, ...more) => run(join(REAL, "setup.mjs"), [folder, ...more], p.env, base),
     setupIn: (folder, ...more) => run(join(REAL, "setup.mjs"), more, p.env, folder),
     from: (std, ...more) => run(std, [root, ...more], p.env, base),
-    git: (...more) => execFileSync("git", ["-C", root, "-c", "user.email=t@t.t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...more], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
+    git: (...more) => execFileSync("git", ["-C", root, "-c", "user.email=t@t.t", "-c", "user.name=t", ...more], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...p.env } }),
     commit: (message = "more") => { if (!p.has(".git")) p.git("init", "-q"); p.git("add", "-A"); p.git("commit", "-q", "--allow-empty", "-m", message); },
     index: () => JSON.parse(p.read(REGISTRY)),
     // The registry with `change` applied to it.

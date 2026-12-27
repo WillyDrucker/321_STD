@@ -1,11 +1,12 @@
-// doctorIntegrity.mjs - doctor's structural arm: the files are in their places, the notes have their
-// shape, the shared files are as they came, AGENTS.md says where the rules and the skills are, and
-// .gitignore matches the privacy setting.
+// integrity.mjs - doctor's check of the project's parts: the files are in their places, the notes have
+// their shape, the shared files are as they came, CLAUDE.md loads AGENTS.md, which says where the rules
+// and the skills are, and .gitignore matches the privacy setting.
 
 import { existsSync, readFileSync } from "node:fs";
 
+import { needsLock } from "./lock.mjs";
 import { checkShape } from "./notes.mjs";
-import { fromRoot, GATE, isFile, notePath, ROOT, RULES, SKILLS } from "./paths.mjs";
+import { fromRoot, GATE, isFile, notePath, REGISTRY, ROOT, RULES, SKILLS } from "./paths.mjs";
 import { changedHere } from "./shared.mjs";
 
 const INSTALL = "npx --yes --allow-git=root github:WillyDrucker/321_STD";
@@ -46,7 +47,7 @@ function checkRulesAndSkills() {
   const [agents, claude] = [read("AGENTS.md") ?? "", read("CLAUDE.md") ?? ""];
   const laid = existsSync(fromRoot(RULES));
   const issues = [];
-  if (claude !== agents && !claude.includes("@AGENTS.md")) issues.push("CLAUDE.md doesn't load AGENTS.md, so Claude never sees it. Put @AGENTS.md on a line of its own there");
+  if (claude !== agents && !claude.includes("@AGENTS.md")) issues.push("there's no CLAUDE.md that loads AGENTS.md, so Claude may never see it. Put @AGENTS.md on a line of its own in one");
   if (laid && !agents.includes(RULES)) issues.push(`AGENTS.md doesn't say that the shared rules are in ${RULES}, so only Claude finds them. Say it there, and that any other AI reads them first`);
   if (!laid && agents.includes(RULES)) issues.push(`AGENTS.md sends an AI to ${RULES}, which isn't there. Have it name only .claude/rules, or copy the folder from 321_STD`);
   if (!agents.includes(SKILLS)) issues.push(`AGENTS.md doesn't say that the skills are folders in ${SKILLS}, so only Claude finds them. Say it there, and that any other AI opens the SKILL.md in one and follows it`);
@@ -58,16 +59,18 @@ function checkSharedFiles(index) {
   return changed.length === 0 ? [] : [`${changed.join(", ")} came from 321_STD and changed here, so the next update takes that away again. What only this project needs goes in a rule in .claude/rules or in a skill of its own`];
 }
 
-// A public project that doesn't gate its notes would commit them to an open repository, and without a
-// .gitignore git takes secrets too.
+// Everything here goes by the setting. A public project that doesn't gate its notes would commit them to an
+// open repository, one that's local has to be locked, and without a .gitignore git takes secrets too.
 function checkPrivacyLeak(index) {
+  if (!["public", "private", "local"].includes(index.privacy)) return [`${REGISTRY} has to say whether the project is public, private or local. Run \`${INSTALL}\` with --public, --private or --local`];
   const ignore = read(".gitignore");
-  if (ignore === null) return ["there's no .gitignore, so git would take secrets and scratch files too"];
+  if (!ignore?.trim()) return [`.gitignore is missing or empty, so git would take secrets and scratch files too. Run \`${INSTALL} --${index.privacy}\``];
   if (index.privacy === "public" && !ignore.includes(GATE)) return [`the project is public, and .gitignore doesn't keep the notes, the rules and WDDOCS off git. Run \`${INSTALL} --public\``];
+  if (needsLock(index, ROOT)) return [`the project never leaves this PC, and git would push it. Run \`${INSTALL} --local\``];
   return [];
 }
 
-// A private project with the public gate keeps its notes out of its own repository. Nothing leaks.
+// Any other with the public gate keeps its notes out of its own repository. Nothing leaks.
 function checkPrivacyDrift(index) {
-  return index.privacy !== "public" && read(".gitignore")?.includes(GATE) ? [`the project is private, and .gitignore still keeps the notes off git. Run \`${INSTALL} --private\``] : [];
+  return index.privacy !== "public" && read(".gitignore")?.includes(GATE) ? [`the project is ${index.privacy}, and .gitignore still keeps the notes off git. Run \`${INSTALL} --${index.privacy}\``] : [];
 }

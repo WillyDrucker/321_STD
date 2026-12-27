@@ -6,7 +6,6 @@ TEMP/
 # All of WDDOCS but its public documents, such as notes for a session at work on this repo
 /WDDOCS/*
 !/WDDOCS/321_STD_DESIGN.md
-!/WDDOCS/321_STD_DIRECTION.md
 !/WDDOCS/321_STD_UPDATES.md
 AIDOCS/ENV/
 
@@ -32,12 +31,11 @@ pnpm-debug.log*
 
 # Secrets
 .env
-.env.local
-.env.*.local
+.env.*
 
 # Settings with paths, addresses or tokens of this PC
 .mcp.json
-.claude/settings.local.json
+**/.claude/settings.local.json
 
 # Build artifacts
 dist/

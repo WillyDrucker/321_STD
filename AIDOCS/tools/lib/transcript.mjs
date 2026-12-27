@@ -6,7 +6,7 @@ import { Buffer } from "node:buffer";
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { claudeProjectDir, ROOT } from "./paths.mjs";
+import { ROOT, transcriptFolder } from "./paths.mjs";
 import { sessionId } from "./state.mjs";
 import { shorten, wordCount } from "./text.mjs";
 
@@ -83,7 +83,7 @@ function fit(rows) {
 // it what came after its last compaction, so that part is left out. `found` says whether its own
 // transcript is there and reads, since the message that started the update has to be in it.
 export function saidSince(since) {
-  const dir = claudeProjectDir(ROOT);
+  const dir = transcriptFolder(ROOT);
   const own = `${sessionId()}.jsonl`;
   const rows = new Map();
   const inSight = new Set();

@@ -1,8 +1,10 @@
-// git.mjs - the engine's git reads, in one home so every caller shares one posture: read
-// only, stderr quiet, and a clean answer off a repository. Commands that change a repository
-// (a clone, a restore, an untrack) stay with the module that owns that change.
+// git.mjs - what the scripts ask git, in one place, so every caller reads the same way: nothing changes, git's
+// own errors stay quiet, and off a repository there's a clean answer. A command that changes a repository
+// stays with the module that owns the change.
 
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 const BUFFER = 1 << 26;
 
@@ -25,19 +27,26 @@ export function gitExit(root, args) {
   return spawnSync("git", ["-C", root, ...args], { stdio: "ignore" }).status;
 }
 
-// What git would publish: the tracked files plus the untracked ones a plain `add -A` would take, by their
-// path from root, or null off a repository. It throws when there is one that git won't read, as in a folder
-// another user owns, since a list that failed isn't an empty one.
-export function publishableFiles(root) {
-  const list = (args) => gitRead(root, ["ls-files", "-z", ...args]).split("\0").filter(Boolean);
-  try {
-    const tracked = list([]);
-    return { files: [...tracked, ...list(["--others", "--exclude-standard"])], tracked: new Set(tracked) };
-  } catch (e) {
-    if (e.code === "ENOENT" || e.stderr?.includes("not a git repository")) return null;
-    throw new Error(`git can't read this repository, so nothing it would publish was checked: ${(e.stderr || e.message).trim()}`);
+// Whether a folder lies in a repository, one that git won't read included.
+export const isRepository = (root) => existsSync(join(root, ".git")) || gitExit(root, ["rev-parse", "--is-inside-work-tree"]) === 0;
+
+// What `ask` finds out from a repository, or null where there's none. It throws when there is one that git
+// won't read, as in a folder another user owns, since no answer isn't an empty one.
+export function askRepository(root, ask) {
+  try { return ask(); } catch (e) {
+    const none = e.code === "ENOENT" || e.stderr?.includes("not a git repository");
+    if (none && !existsSync(join(root, ".git"))) return null;
+    throw new Error(`git can't read this repository, so nothing in it was checked: ${(e.stderr || e.message).trim()}`);
   }
 }
+
+// What git would publish: the tracked files plus the untracked ones a plain `add -A` would take, by their
+// path from root, or null off a repository.
+export const publishableFiles = (root) => askRepository(root, () => {
+  const list = (args) => gitRead(root, ["ls-files", "-z", ...args]).split("\0").filter(Boolean);
+  const tracked = list([]);
+  return { files: [...tracked, ...list(["--others", "--exclude-standard"])], tracked: new Set(tracked) };
+});
 
 // The text git has of each file whose copy on disk is another one by now, or gone. A commit or a push takes
 // git's.
@@ -56,6 +65,30 @@ export function textsInGit(root) {
     at = size === undefined ? start : start + content.length + 1;
   }
   return texts;
+}
+
+// The commits here that no remote has yet, which a push sends along even where a later one took something out
+// again: each path they add or change, and by path the lines they put in, but for those the globs in `skip`
+// match. There are no lines when it's too much to read, such as a whole history. Without a remote or a commit
+// nothing is on its way.
+export function unpushed(root, skip) {
+  if (gitOutput(root, ["remote"]) === "" || gitExit(root, ["rev-parse", "--quiet", "--verify", "HEAD"]) !== 0) return { files: [], added: new Map() };
+  const log = (args, paths = []) => gitRead(root, ["-c", "core.quotePath=false", "log", "--format=", "--no-renames", "--diff-filter=d", "--relative", ...args, "HEAD", "--not", "--remotes", "--", ".", ...paths]);
+  const files = [...new Set(log(["--name-only", "-z"]).split("\0").map((rel) => rel.trim()).filter(Boolean))];
+  let patches;
+  try { patches = log(["--patch", "--unified=0", "--no-prefix", "--no-color", "--no-ext-diff", "--no-textconv"], skip.map((glob) => `:(exclude,glob)${glob}`)); } catch (e) {
+    if (e.code === "ENOBUFS") return { files, added: null };
+    throw e;
+  }
+  const added = new Map();
+  for (const file of patches.split(/^diff --git /m)) {
+    const [head, ...changes] = file.split(/^(?=@@)/m);
+    // Git puts a tab behind a name with a space in it.
+    const rel = head.match(/^\+\+\+ (.*?)\t?$/m)?.[1];
+    const lines = changes.flatMap((change) => change.split("\n").filter((line) => line.startsWith("+")).map((line) => line.slice(1)));
+    if (rel) added.set(rel, [added.get(rel), ...lines].join("\n"));
+  }
+  return { files, added };
 }
 
 // The publishable files a list of path globs matches, resolved by git as pathspecs so a glob
@@ -83,10 +116,10 @@ export function idsOnDisk(root, paths) {
   return new Map(ids.map((id, i) => [paths[i], id]));
 }
 
-// The paths of a list that the ignore rules match, present on disk or not, so a path to a
-// runtime file (the engine state, a fetched tree) reads as known. Empty off a repository.
+// The paths of a list that the project's ignore rules match, present on disk or not, without the ones this PC
+// has for every project. Empty off a repository.
 export function ignoredPaths(root, paths) {
   if (paths.length === 0) return new Set();
-  const r = spawnSync("git", ["-C", root, "check-ignore", "--no-index", "-z", "--stdin"], { input: paths.join("\0"), encoding: "utf8", maxBuffer: BUFFER });
+  const r = spawnSync("git", ["-C", root, "-c", "core.excludesFile=", "check-ignore", "--no-index", "-z", "--stdin"], { input: paths.join("\0"), encoding: "utf8", maxBuffer: BUFFER });
   return r.status === 0 ? new Set(r.stdout.split("\0").filter(Boolean)) : new Set();
 }

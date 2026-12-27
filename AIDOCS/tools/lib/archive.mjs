@@ -5,7 +5,7 @@ import { Buffer } from "node:buffer";
 import { appendFileSync, closeSync, existsSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { bulletExtendedAnchor, findLifoSubsectionBounds, findSectionBounds } from "./markdown.mjs";
+import { entryBounds, entrySlug, sectionBounds } from "./markdown.mjs";
 import { fromRoot, inPlace, notePath, ROOT } from "./paths.mjs";
 import { fileStamp } from "./text.mjs";
 
@@ -31,15 +31,15 @@ export function archiveOldest(index) {
   const [mainPath, extendedPath] = ["SESSION", "SESSION_EXTENDED"].map((note) => fromRoot(notePath(index, note)));
   const lines = readFileSync(mainPath, "utf8").split("\n");
   const extended = readFileSync(extendedPath, "utf8").split("\n");
-  const log = findSectionBounds(lines, "LIFO");
-  const at = lines.flatMap((line, i) => (i > log.startIdx && i < log.endIdx && line.startsWith("- ") ? [i] : []));
+  const log = sectionBounds(lines, "LIFO");
+  const at = lines.flatMap((line, i) => (i > log.start && i < log.end && line.startsWith("- ") ? [i] : []));
   if (at.length <= LOG_FULL) return;
   const old = at.slice(LOG_KEPT);
   const bullets = old.map((i) => lines[i]);
   const entries = [];
   for (const bullet of bullets) {
-    const entry = findLifoSubsectionBounds(extended, bulletExtendedAnchor(bullet));
-    if (entry) entries.push(extended.splice(entry.startIdx, entry.endIdx - entry.startIdx).join("\n").trim());
+    const entry = entryBounds(extended, entrySlug(bullet));
+    if (entry) entries.push(extended.splice(entry.start, entry.end - entry.start).join("\n").trim());
   }
 
   // Nothing is written unless all of it can be, so both files are opened first, which fails on one that's

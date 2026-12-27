@@ -20,7 +20,7 @@ async function scan(p) {
   return found;
 }
 
-test("each measure names what it found, and scan always exits 0", async () => {
+test("each measure names what it found, which never fails the scan", async () => {
   const p = await project("ScanProj");
   assert.deepEqual(Object.values(await scan(p)).map(({ count }) => count), Array(9).fill(0), "a new project is clean");
   p.write("notes/long.md", doc(lines(301)));
@@ -73,6 +73,15 @@ test("a generated file leaves every measure, and data or history is never too lo
   assert.equal(found["dead link"].count, 0);
 });
 
+test("a file that isn't text leaves every measure, also one that opens like a text", async () => {
+  const p = await project("Binary");
+  p.write("notes/manual.pdf", Buffer.concat([Buffer.from(`%PDF-1.7\n${lines(1500, "% object")}\n`), Buffer.from([0xff, 0xfe, 0, 1])]));
+  p.write("notes/plain.pdf", `%PDF-1.4\n${lines(400, "% object")}\n`);
+  p.write("notes/latin.txt", Buffer.from("Caf\xe9\n", "latin1"));
+  const found = await scan(p);
+  assert.deepEqual([found["long file"].rows, found["damaged text"].rows], [[], ["notes/latin.txt  damaged characters"]]);
+});
+
 test("a settled exception keeps a file, a folder or a glob off the list of the measure it names", async () => {
   const p = await project("Settled");
   for (const rel of ["src/states.ts", "src/other.ts", "scraped/a/page.ts", "scraped/b/page.ts", "tests/one.test.ts", "tests/one.ts"]) p.write(rel, `${lines(301, `const ${rel.replace(/\W/g, "_")}`)}\n`);
@@ -80,6 +89,19 @@ test("a settled exception keeps a file, a folder or a glob off the list of the m
   const { "long file": long } = await scan(p);
   assert.deepEqual(long.rows.sort(), ["src/other.ts  301 lines", "tests/one.ts  301 lines"]);
   assert.equal(long.settled, 4);
+  // A folder that's settled covers the folders in it, which a vague name counts as one.
+  for (const rel of ["src/misc/one.ts", "lib/helpers/two.ts"]) p.write(rel, `export const a = "${rel}";\n`);
+  p.write("DEV-AUDIT", p.read("DEV-AUDIT").replace("\n## Open", "\n- `src/` vague name: they're the framework's.\n\n## Open"));
+  assert.deepEqual((await scan(p))["vague name"], { count: 1, settled: 1, rows: ["lib/helpers/"] });
+});
+
+test("without a repository, what's settled or made by a tool still stays off the list", async () => {
+  const p = await project("Loose", { existing: { "ours.txt": "ours\n" } });
+  assert.ok(!p.has(".git"));
+  for (const rel of ["src/states.ts", "scraped/page.ts", "lib/bundle.min.js", "package-lock.json"]) p.write(rel, `${lines(301, `const ${rel.replace(/\W/g, "_")}`)}\n`);
+  p.write("DEV-AUDIT", p.read("DEV-AUDIT").replace("\n(none yet)\n\n## Open", "\n- `scraped/` long file: nobody writes it.\n\n## Open"));
+  const { "long file": long } = await scan(p);
+  assert.deepEqual([long.rows, long.settled], [["src/states.ts  301 lines"], 1]);
 });
 
 test("a long list stops at forty rows, the biggest first", async () => {
@@ -98,6 +120,12 @@ test("a doc may name an ignored file, one from its own folder, or one that's his
   p.write("docs/ops.md", doc("Keys sit in `private/keys.md`, runs in `notes/scratch/run.log`, scratch in `TEMP/x.txt`. Gone: `docs/nothing.md`."));
   p.write("CHANGELOG.md", doc("- Removed `src/old.mjs`."));
   p.write("AIDOCS/Links_SESSION_ARCHIVE/20260101_entry.md", doc("Once in `src/older.mjs`."));
+  assert.deepEqual((await scan(p))["dead link"].rows, ["docs/ops.md  line 5: docs/nothing.md"]);
+  // One that's gone counts as gone before its deletion is committed.
+  p.write("docs/nothing.md", doc("Here."));
+  p.commit();
+  assert.deepEqual((await scan(p))["dead link"].rows, []);
+  p.remove("docs/nothing.md");
   assert.deepEqual((await scan(p))["dead link"].rows, ["docs/ops.md  line 5: docs/nothing.md"]);
 });
 

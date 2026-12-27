@@ -1,57 +1,62 @@
 # 321_STD - Design
 
-**Purpose:** Why 321_STD is built the way it is, and what that rests on. Read it before you change a rule, a skill or a script, so a reason isn't lost by accident. How to use it is in the README.
+**Purpose:** Why 321_STD is built the way it is, where it's going, and how to decide about something new. Read it before you add or change a rule, a skill or a script, so a reason isn't lost by accident. How to use it is in the README.
 
 ## What it's for
 
-A person builds with an AI. The AI is quick, thorough and forgets everything when a session ends. 321_STD gives the next session what the last one knew, and gives every session the same few habits and tools. It serves one person with many projects first. Everything in it has to earn its place there.
+A person builds with an AI. The AI is quick, thorough and forgets everything when a session ends. 321_STD gives the next session what the last one knew, and gives every session the same few habits and tools. It serves one person with many projects first.
 
 ## What it holds to
 
-- **The AI is in charge.** A skill names the goal and the tools. How to get there is the AI's decision, so a skill has steps and no list of limits.
-- **Light beats complete.** A session reads everything it's told to read, so every line costs something in every session. A rule has a purpose and a few bullets. Each note has a length.
+- **The AI is in charge.** A skill names the goal and the tools, and how to get there is the AI's decision. So a skill has steps and no list of limits.
+- **Light beats complete.** Every line a session reads costs something in every session. So a rule has a purpose and a few bullets, and each note has a length.
 - **Standards first.** Rules, skills and plugins are Claude Code's own formats, and Node and git do what they can do. Our own code starts where those end.
-- **Shared and own are apart.** What's shared is the same in every project, and an update replaces it. A project adds its own next to it, and no update touches that.
+- **Shared and own are apart.** What's shared is the same in every project, and an update replaces it. What a project adds sits next to it, and no update touches that.
+- **The newest version does the work.** An install and an update run from outside the project, so an old copy never has to update itself.
 - **Nothing runs on the side.** No hook records a session while it works. An update reads the conversation Claude Code keeps anyway.
-- **Scripts count, the AI judges.** A script finds in seconds what nobody should have to read for. Whether it matters is not the script's call.
-- **It never publishes by accident.** The install finds out whether everyone can see a repository. If it can't tell, git leaves the notes out. A repository that's on no host yet counts as private, and the install says so.
+- **Scripts count, the AI judges.** A script finds in seconds what nobody should have to read for. Whether it matters isn't the script's call.
+- **Nothing gets out by mistake.** The install finds out whether everyone can see a repository. Where it can't tell, the notes stay off git. A project that must never leave the PC gets a lock on top. All of it guards against a mistake, not against somebody who means to.
 
-## The parts
+## Where it's going
 
-| Part | What it does | Why it's like this |
-|---|---|---|
-| `AGENTS.md` | Where a session starts | Every AI reads it. `CLAUDE.md` only points there, so there is one text and not two |
-| Five notes | Carry the state over | SESSION and MEMORY are read each time, so they stay short. The other three are opened when needed |
-| Shared rules | The same habits everywhere | One short file each. A project has them by having the folder, and can go without |
-| Skills | What the user types | One folder each. The two switches mean the same wherever they exist |
-| `engine.mjs` | The bookkeeping | Plain Node with no packages, so it runs anywhere and nothing in it goes out of date |
-| `setup.mjs` | Install and update | One line for both. The newest version does the work from outside the project, so an old one never has to update itself |
-| The plugin | Compaction, and an install from any folder | Only what a project's own folder can't do |
+- **Less over time.** Each new model needs fewer rules, and Claude Code takes over more of the work. When it does something itself, our part goes.
+- **Reachable from anywhere.** The same project from the editor, the desktop app, the phone and the cloud. What a session needs is in the project's folder, so any of them can pick it up.
+
+It won't become a framework that tells an AI how to think, a recorder that runs while you work, a collection of skills for every occasion, or a tool that needs packages, a server or an account.
+
+## Before something new goes in
+
+1. Does Claude Code, git or Node do it already?
+2. Has it been missing in more than one project?
+3. What does every session pay for it, in words to read?
+4. What can go in its place?
+
+A change to a skill is tried in fresh sessions first, on a copy of a real project. What a session does with a text is often not what the text meant.
 
 ## What it rests on
 
-It was measured in December 2026, on real projects and with tests in fresh sessions.
+Measured in December 2026, on real projects and in fresh sessions.
 
-**Most rules had outlived their reason.** Opus 5.6 did six typical tasks four times each with no rules at all. It wrote no em dashes in 7,400 words, no long comments, and left no old names behind. An older model, as a control, wrote 84 em dashes in 5,300 words. So 28 rules became 11 short ones, and the small habits are only nudges.
-
-**Patterns still spread, but in text.** A version stamp planted in the code was never copied. In a running log full of stock phrases, three of four new entries repeated them. What a session reads shapes what it writes, so the notes say what holds today and not how it came about.
-
-**The notes work.** Fresh sessions had to take over a large project and name 15 facts. With the notes they found 14 to 15. One good page found 13, in half the time. With only the repository it was 10 to 13, and took the longest.
-
-**The old weight was in the machinery.** Of 11,000 lines, 39 percent was for syncing and 14 percent for the notes. Now an install and an update are one script, and no project carries it.
-
-**300 lines is a sign, not a limit.** A current model edits a longer file as well as a short one. But a file that grew past it has usually taken on a second purpose. So it's a nudge while building, and the audit cuts it where each part has a purpose of its own.
-
-**An audit that compares finds what tools don't.** On a copy of a small website, a fresh session with `/321-DevAudit -AUTO` took 11 minutes. From its pictures it found two pages that looked broken, and no tool had named either. From reading it found a script that could have published an internal note. On a made-up shop, without a switch, it took 84 seconds, and found every planted fault and a worse one that nobody had planted.
-
-**A second AI is worth its time.** Another one went over the overhaul of a whole website in three rounds and named 79 points. Nine in ten held up, some of them in code that had passed every test.
+- **Most rules had outlived their reason.** Opus 5.6 did six typical tasks four times each with no rules at all. It wrote no em dash and no long comment, and left no old name behind. So 28 rules became 11 short ones, and the small habits are only nudges.
+- **What a session reads shapes what it writes.** In a log full of stock phrases, three of four new entries repeated them. So the notes say what holds today, and not how it came about.
+- **The notes work.** Fresh sessions had to name 15 facts about a large project. With the notes they found 14 to 15. One good page gave 13 in half the time. The repository alone gave 10 to 13 and took the longest.
+- **A second AI is worth its time.** It read the overhaul of a website, and later 321_STD itself. Most of what it named held up, some of it in code that had passed every test.
 
 ## What broke, and what it taught
 
-- **An old rule in a copy gets followed.** Claude Code loads a `CLAUDE.md` or a `.claude` folder beside any file a session reads, also in a scratch folder. So old texts are kept under names it doesn't look for.
-- **A wish isn't a rule.** A skill that turned every wish into a rule file had 28 of them within months. Now it goes in MEMORY, and a rule needs a reason.
-- **A setting in a skill outlasts the skill.** Four of them asked for an effort of their own. In a session set higher that turned the work down, for the rest of the turn and for every skill they started. So no skill sets an effort or a model. The text says what has to be true at the end, and the model decides how much work that takes.
-- **A backlog fills by itself.** It takes only work the user said yes to, that can start as it stands and says when it's done. Everything else is an idea.
-- **Tools miss what matters most.** A project came out of its audit without a finding while its packages had 104 known holes, two of them critical, and its site showed the framework's logo in the browser tab. So the audit starts with the packages and the framework, not with counting lines.
-- **Compare before you believe.** In that same project a new framework version dropped the space between two words in a few places. The types, the build and the tests were fine. Only the text of every page, before against after, showed it.
-- **Try the lock, don't only read it.** Later that project's new build answered a guarded page at a second address, without asking who's there. Every test and three reviews had passed it. Other spellings of the address, sent to the running site, showed it in seconds, before it went live.
+- **An old rule in a copy gets followed.** Claude Code loads the instructions and rules beside any file a session reads, in a scratch folder too. So old texts are kept under names it doesn't look for.
+- **A session belongs in the project's own folder.** Started in a subfolder, it gets the rules and not `AGENTS.md`. Claude Code takes the line in `CLAUDE.md` for an import from outside that folder, and leaves it out until somebody allows it.
+- **Lists fill by themselves.** A skill that turned every wish into a rule had 28 of them within months, and a backlog took in everything anybody thought of. So a rule needs a reason, and an entry in the backlog needs the user's yes.
+- **A setting in a skill outlasts the skill.** Four skills asked for an effort of their own, and turned down everything that came after them in a session set higher. So no skill sets an effort or a model.
+- **Green checks prove little.** One project passed its audit with 104 known holes in its packages. In its next one, a new framework version had dropped the space between two words here and there, and a guarded page answered at a second address. Types, build, tests and reviews had passed both. So an audit starts with the packages, compares what people see before and after, and tries to get past what's guarded.
+- **A review finds more than anybody needs.** In two rounds here, a second AI named 124 points, and most were true. Acting on them made the scripts a seventh longer, with guards for cases no project ever had. So a finding counts when a project can run into it, or when missing it would let something private out.
+
+## Ideas, not decided
+
+- **The tests on Linux and macOS,** run by GitHub at every push, once more people use this. So far they only ran on Windows.
+- **Keys kept from the AI.** A project's `.claude/settings.json` can keep Claude from opening `.env` and the like. An install could bring that to every project, and an update would have to merge it with what the project has there.
+- **"Log" in place of "LIFO"** in the notes, since that says what it is. Every project's notes would change with the scripts, so only with a bigger version.
+- **A shorter install line,** through a package on npm. It would have to be published with every version.
+- **The plugin in the official list,** which asks for a name in small letters with hyphens.
+- **A way to bring back the notes** in a fresh clone of a public project. They're only on the machine they were written on.
+- **Recording a session through a hook,** if one ever costs nothing while you work. Until then nothing runs on the side.

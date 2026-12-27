@@ -1,5 +1,5 @@
-// update.test.mjs - how an update ends: what mark checks and records, and what moves into the archive
-// and out of it. context.test.mjs has how one starts.
+// mark.test.mjs - how an update of the notes ends: what mark checks and records, and what moves into the
+// archive and out of it. context.test.mjs has how one starts.
 
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -7,12 +7,11 @@ import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { project } from "./lib/project.mjs";
+import { done, project, STATE } from "./lib/project.mjs";
 
 const p = await project("MarkProj");
 // The project's own copy, which works on the project it's in.
 const { clearOldArchives } = await import(pathToFileURL(p.at("AIDOCS/tools/lib/archive.mjs")));
-const STATE = "AIDOCS/tools/state.json";
 const OUTSIDE = join(p.root, "..", "elsewhere");
 const FRESH = Object.fromEntries(["SESSION", "SESSION_EXTENDED", "MEMORY", "BACKLOG", "IDEAS"].map((note) => [note, p.read(note)]));
 const HEADLINE = "The login moved to the new server";
@@ -20,7 +19,7 @@ const words = (n) => Array(n).fill("word").join(" ");
 const session = (bullets, page = "All quiet.") => p.write("SESSION", `# MarkProj - SESSION\n\n**Purpose:** t.\n\n## Current State\n\n${page}\n\n---\n\n## LIFO\n\n${bullets.join("\n")}\n`);
 const entries = (list) => p.write("SESSION_EXTENDED", `# MarkProj - SESSION (Extended)\n\n**Purpose:** t.\n\n## LIFO\n\n${list.map(([h, body]) => `### ${h}\n\n${body}\n`).join("\n")}`);
 const all = () => ["SESSION", "SESSION_EXTENDED", STATE].map((f) => (existsSync(p.at(f)) ? p.read(f) : "")).join("\0");
-const passes = async (why) => { const { code, out } = await p.engine("mark"); assert.equal(code, 0, `${why}: ${out}`); return out; };
+const passes = (why) => done(p.engine("mark"), why);
 async function refuses(what) {
   const before = all();
   const { code, out } = await p.engine("mark");
@@ -62,6 +61,21 @@ test("mark refuses what a hand edit gets wrong", async () => {
   session([`- [+] ${HEADLINE}`]);
   entries([[HEADLINE, "Cookies."], [`${HEADLINE}!`, "More cookies."]]);
   await refuses(/is used twice/);
+  entries([[HEADLINE, "Cookies."]]);
+  for (const empty of ["- [+]", "- [+] !!!"]) {
+    session([empty, `- [+] ${HEADLINE}`]);
+    await refuses(/SESSION: "- \[\+\][^"]*" has no headline/);
+  }
+  session([`- [+] ${HEADLINE}`]);
+  for (const [loose, named] of [["A story of its own.", "A story of its own\\."], ["### \n\nA story of its own.", "### ?"], ["### ???\n\nA story of its own.", "### \\?\\?\\?"]]) {
+    entries([[HEADLINE, "Cookies."]]);
+    p.write("SESSION_EXTENDED", p.read("SESSION_EXTENDED").replace("## LIFO\n", `## LIFO\n\n${loose}\n`));
+    await refuses(new RegExp(`SESSION_EXTENDED: "${named}" is under no headline`));
+  }
+  entries([[HEADLINE, "Cookies."]]);
+  // Outside its sections, text gets past every limit.
+  p.write("SESSION", p.read("SESSION").replace("## LIFO", `## Later\n\n${words(2000)}\n\n## LIFO`));
+  await refuses(/SESSION: the heading "Later" is one too many\. Everything belongs under ## Current State or ## LIFO/);
 });
 
 test("new text keeps to its limits, and older text is left alone", async () => {
@@ -162,12 +176,12 @@ test("BACKLOG takes only work that says when it's done, and an idea is one line"
   p.write("BACKLOG", `${backlog.trimEnd()}\n- A newsletter (monthly)\n`);
   await refuses(/BACKLOG: "\(no entries yet[^\n]* is not a bullet[^\n]*\n[^\n]*"A newsletter \(monthly\)" doesn't say when it's done/);
   next(ready, "", "## Later", "", "- A newsletter.");
-  await refuses(/BACKLOG: the heading "Later" is one too many\. Every entry belongs under ## Next/);
+  await refuses(/BACKLOG: the heading "Later" is one too many\. Everything belongs under ## Next/);
   next(ready);
   p.write("IDEAS", ideas.replace("(no entries yet)", `- ${words(61)}`));
   await refuses(/IDEAS: .* is 61 words long, and the limit is 60/);
   p.write("IDEAS", `${ideas}\n## Later\n\n- A loyalty card.\n`);
-  await refuses(/IDEAS: the heading "Later" is one too many\. Every entry belongs under ## Ideas/);
+  await refuses(/IDEAS: the heading "Later" is one too many\. Everything belongs under ## Ideas/);
   p.write("IDEAS", ideas.replace("(no entries yet)", "- A loyalty card."));
   next(ready, "- Opening hours on the bill. **Done when** the printed bill shows them.", "- An invoice by mail. Done when .pdf files open on a phone.");
   await passes("pieces of work and an idea");

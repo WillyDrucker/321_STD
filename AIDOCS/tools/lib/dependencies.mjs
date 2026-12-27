@@ -17,9 +17,7 @@ export function dependencyNames() {
 const some = (names) => `${names.slice(0, 6).join(", ")}${names.length > 6 ? ` (+${names.length - 6})` : ""}`;
 
 // One line naming what changed, or null. With nothing recorded yet there is nothing to compare.
-export function dependencyChange(state) {
-  const now = dependencyNames();
-  const before = state.update?.dependencies;
+export function dependencyChange(before, now) {
   if (!now || !before) return null;
   const added = now.filter((n) => !before.includes(n));
   const removed = before.filter((n) => !now.includes(n));
