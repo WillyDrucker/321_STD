@@ -2,7 +2,7 @@
 
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // The project's folder, three up from AIDOCS/tools/lib.
@@ -73,6 +73,9 @@ function canonicalPath(path) {
 
 // Whether two paths lead to the same place, however they're written. Windows takes c: for C:, and so does this.
 export const isSamePlace = (one, other) => relative(canonicalPath(one), canonicalPath(other)) === "";
+
+// Whether a path is a folder itself or somewhere below it.
+export const isBelow = (folder, path) => { const way = relative(folder, path); return !way.startsWith("..") && !isAbsolute(way); };
 
 // Whether a path in the project is really there, with no link on the way. Every write that a registry, a
 // name or an update decides goes through this, so none of them can land anywhere else.

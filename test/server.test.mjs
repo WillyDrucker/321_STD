@@ -3,43 +3,19 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import { pathAsName } from "../AIDOCS/tools/lib/paths.mjs";
 import { project } from "./lib/project.mjs";
+import { freePort, get, served } from "./lib/served.mjs";
 
-// A port nobody has right now.
-const freePort = () => new Promise((done) => { const s = createServer().listen(0, "localhost", () => { const { port } = s.address(); s.close(() => done(port)); }); });
-const get = async (port, path = "") => { try { return await (await fetch(`http://localhost:${port}/${path}`)).text(); } catch { return null; } };
-
-// A project whose server says how often it was asked, and goes down on /crash.
-async function served(t, name) {
-  // Named before the project's own cleanup, since Windows can't delete a folder a server runs in.
-  t.after(() => p.engine("server", "stop"));
-  const port = await freePort();
-  const p = await project(name);
-  p.write("web.mjs", `import { createServer } from "node:http";\nlet n = 0;\ncreateServer((q, r) => { if (q.url === "/crash") process.exit(7); n += 1; console.log("\\u001b[32masked\\u001b[39m"); r.end(String(n)); }).listen(${port}, "localhost");\n`);
-  p.registry((index) => { index.server = { run: "node web.mjs", port }; });
-  // Runs the keeper and gives its exit code, once it has ended.
-  const start = () => {
-    const keeper = spawn(process.execPath, [p.at("AIDOCS/tools/engine.mjs"), "server", "start"], { cwd: p.root, env: { ...process.env, ...p.env, CLAUDECODE: "" }, stdio: "ignore" });
-    return { ended: new Promise((done) => keeper.on("close", done)) };
-  };
-  const order = async (word) => (await p.engine("server", word)).out;
-  // How things are, once the keeper has seen the server answer. The status names other projects' servers too.
-  const up = async () => {
-    for (let i = 0; i < 50; i += 1) {
-      const said = await order("status");
-      if (said.startsWith(`${name}: running at`)) return said;
-      await new Promise((next) => setTimeout(next, 100));
-    }
-    return "it never ran";
-  };
-  return { p, port, start, order, up };
-}
+const isAlive = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
+const powershell = (script, env = process.env) => execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", windowsHide: true, env });
+// Starts the server in a terminal of its own that nobody sees, and gives its process.
+const terminal = (p) => Number(powershell(`(Start-Process -PassThru -WindowStyle Hidden -WorkingDirectory '${p.root}' -FilePath '${process.execPath}' -ArgumentList 'AIDOCS/tools/engine.mjs','server','start').Id`, { ...process.env, ...p.env, CLAUDECODE: "" }));
 
 // They mostly wait, so they wait together.
 describe("the dev server", { concurrency: true }, () => {
@@ -69,13 +45,45 @@ describe("the dev server", { concurrency: true }, () => {
       const other = p.root.replace(/^[A-Za-z]/, (drive) => (drive === drive.toLowerCase() ? drive.toUpperCase() : drive.toLowerCase()));
       assert.match(execFileSync(process.execPath, [join(other, "AIDOCS/tools/engine.mjs"), "server", "status"], { cwd: other, env: { ...process.env, ...p.env }, encoding: "utf8" }), /^Served: running at /);
     }
-    assert.match(await order("log"), /\[server\] running at [^\n]* from a terminal, [^\n]*\n(asked\n)+\[server\] stopped by Claude, [\s\S]*\nasked\n$/);
+    assert.match(await order("log"), /\[server\] running at [^\n]* from a terminal, [^\n]*\n(asked\n)+\[server\] stopped by Claude, [\s\S]*\nasked\n\nAll of it is in \S+\.log\n$/);
     assert.match(await order("stop"), /^Served: stopped by Claude, /);
     assert.deepEqual([await ended, await get(port)], [0, null]);
-    assert.match(await order("status"), /^Served: not running\n/);
-    const { code, out } = await p.engine("server", "restart");
-    assert.deepEqual([code, out], [1, "Served: not running, so there's nothing to restart. `server start` starts it, and keeps its terminal\n"]);
+    assert.match(await order("status"), /^Served: not running\. Last in its log: stopped by Claude, [^\n]*\n$/);
     assert.ok(!p.has("TEMP"), "a server that watches the project would start over at every line of a log in it");
+  });
+
+  test("without a terminal a start comes back once the server answers, and the server ends with the session that started it", { timeout: 40_000 }, async (t) => {
+    const { p, port, order } = await served(t, "Aside");
+    const session = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    t.after(() => session.kill());
+    Object.assign(p.env, { CLAUDECODE: "1", CLAUDE_PID: String(session.pid) });
+    for (const word of ["start", "restart"]) {
+      const { code, out } = await p.engine("server", word);
+      assert.equal(code, 0, word);
+      assert.match(out, /^Aside: running at \S+, started by Claude, [^\n]*\n$/, word);
+      assert.equal(await get(port), "1", word);
+      assert.match(await order(word === "start" ? "stop" : "status"), /^Aside: (stopped|running)/, word);
+    }
+    session.kill();
+    for (let i = 0; i < 100 && await get(port) !== null; i += 1) await new Promise((next) => setTimeout(next, 100));
+    assert.match(await order("status"), /^Aside: not running\. Last in its log: ended with the session that started it, /);
+    p.write("web.mjs", 'throw new Error("no such setting");\n');
+    const { code, out } = await p.engine("server", "start");
+    assert.equal(code, 1);
+    assert.match(out, /^Aside: ended by itself with code 1, [^\n]*\nThe log ends with:\n[\s\S]*no such setting/);
+  });
+
+  test("a restart right after a crash lasts, and so does a server whose session was over before it started", { timeout: 40_000 }, async (t) => {
+    const { p, port, order } = await served(t, "Lasts");
+    const gone = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+    await new Promise((done) => gone.on("close", done));
+    p.env.CLAUDE_PID = String(gone.pid);
+    assert.match(await order("start"), /^Lasts: running at /);
+    await get(port, "crash");
+    assert.match(await order("restart"), /^Lasts: running at /);
+    await new Promise((next) => setTimeout(next, 6000));
+    assert.notEqual(await get(port), null);
+    assert.match(await order("status"), /^Lasts: running at /);
   });
 
   test("two starts at the same moment make one server", { timeout: 30_000 }, async (t) => {
@@ -135,17 +143,107 @@ describe("the dev server", { concurrency: true }, () => {
     assert.match(await order("log"), /\[server\] ended by itself with code 7, /);
   });
 
+  test("a restart that fails shows what the server said last, and the log of the start before is kept", { timeout: 30_000 }, async (t) => {
+    const { p, start, order, up } = await served(t, "Broken");
+    const { ended } = start();
+    await up();
+    p.write("web.mjs", 'throw new Error("no such setting");\n');
+    const { code, out } = await p.engine("server", "restart");
+    assert.equal(code, 1);
+    assert.match(out, /^Broken: ended by itself with code 1, [^\n]*\nThe log ends with:\n[\s\S]*no such setting/);
+    await ended;
+    assert.equal(await start().ended, 1);
+    const [, folder, before] = (await order("log")).match(/^\[server\] starting [\s\S]*\n\nAll of it is in (.+)[\\/][^\\/]+\.log, and the log of the start before in \1[\\/]([^\\/]+\.before\.log)\n$/);
+    assert.match(readFileSync(join(folder, before), "utf8"), /^\[server\] starting [^\n]*\n\[server\] running at /);
+  });
+
+  test("what runs behind the site has a port of its own, and both have to be free, open and closed again", { timeout: 30_000 }, async (t) => {
+    const { port, secondPort, start, order, up } = await served(t, "Pair", { behind: true });
+    const other = createServer((_, r) => r.end("mine"));
+    await new Promise((ready) => other.listen(secondPort, "localhost", ready));
+    assert.match(await order("start"), new RegExp(`^Pair: port ${secondPort} is taken by something else: process ${process.pid}, `));
+    other.closeAllConnections();
+    await new Promise((closed) => other.close(closed));
+    const { ended } = start();
+    assert.match(await up(), new RegExp(`^Pair: running at http://localhost:${port}, with ${secondPort} behind it, started `));
+    assert.deepEqual([await get(port), await get(secondPort)], ["1", "2"]);
+    // As when a watcher is still there and the server under it went down.
+    await get(secondPort, "close");
+    assert.match(await order("status"), new RegExp(`^Pair: running at [^\\n]*\\nNo answer on port ${secondPort} within 5 seconds, `));
+    assert.match(await order("stop"), /^Pair: stopped /);
+    assert.deepEqual([await ended, await get(port), await get(secondPort)], [0, null, null]);
+  });
+
+  test("a server that takes a connection and says nothing isn't taken for one that works", { timeout: 40_000 }, async (t) => {
+    const { p, port, start, up } = await served(t, "Silent");
+    p.write("web.mjs", `import { createServer } from "node:net";\ncreateServer(() => {}).listen(${port}, "localhost");\n`);
+    start();
+    await up();
+    const { code, out } = await p.engine("server", "status");
+    assert.equal(code, 1);
+    assert.match(out, new RegExp(`^Silent: running at [^\n]*\nNo answer on port ${port} within 5 seconds, `));
+  });
+
+  test("after its port changed in the registry, a server that still runs on the old one is found and stopped", { timeout: 30_000 }, async (t) => {
+    const { p, port, start, order, up } = await served(t, "Changed");
+    const { ended } = start();
+    await up();
+    const next = await freePort();
+    p.registry((index) => { index.server.port = next; });
+    for (const word of ["status", "start", "restart"]) {
+      const { code, out } = await p.engine("server", word);
+      assert.equal(code, 1, word);
+      assert.match(out, new RegExp(`^Changed: running at http://localhost:${port}, [^\n]*\nThat's port ${port}, and AIDOCS/_index.json has ${next} now\\. `), word);
+    }
+    assert.match(await order("stop"), /^Changed: stopped /);
+    assert.deepEqual([await ended, await get(port)], [0, null]);
+  });
+
+  test("a keeper from before an update says so", { timeout: 30_000 }, async (t) => {
+    const { p, start, order, up } = await served(t, "Older");
+    start();
+    assert.doesNotMatch(await up(), /newer scripts/);
+    p.write("AIDOCS/tools/lib/keeper.mjs", `${p.read("AIDOCS/tools/lib/keeper.mjs")}// newer\n`);
+    assert.match(await order("status"), /^Older: running at [^\n]*\nAn update brought newer scripts since this one started\. `server stop` ends it, /);
+  });
+
+  const noWindow = process.platform === "win32" ? false : "only Windows opens a terminal for a test without showing a window";
+  test("a start in a terminal takes over from a keeper that has none, or whose terminal is gone, and waits there after a stop", { timeout: 60_000, skip: noWindow }, async (t) => {
+    const { p, port, start, order, up } = await served(t, "Moves");
+    const { ended } = start();
+    await up();
+    assert.equal(await get(port), "1");
+    const terminals = [terminal(p)];
+    try {
+      assert.equal(await ended, 0, "the one without a terminal leaves");
+      assert.match(await up(), /^Moves: running at \S+, started from a terminal, /);
+      assert.equal(await get(port), "1", "it's a new server");
+      assert.match(await order("stop"), /^Moves: stopped /);
+      assert.match(await order("status"), /^Moves: stopped /, "the keeper is still there");
+      assert.match(await order("start"), /^Moves: running at /);
+      assert.equal(await get(port), "1");
+      // As after a crash of VS Code: the console is gone, and what ran in it isn't.
+      powershell(`Get-CimInstance Win32_Process -Filter "ParentProcessId=${terminals[0]} AND Name='conhost.exe'" | ForEach-Object { Stop-Process -Force -Id $_.ProcessId }`);
+      assert.equal(await get(port), "2");
+      terminals.push(terminal(p));
+      for (let i = 0; i < 50 && isAlive(terminals[0]); i += 1) await new Promise((next) => setTimeout(next, 100));
+      assert.match(await up(), /^Moves: running at \S+, started from a terminal, /);
+      assert.deepEqual([await get(port), terminals.map(isAlive)], ["1", [false, true]], "the next terminal has it");
+      assert.match(await order("stop"), /^Moves: stopped [^\n]*\d\n$/);
+    } finally { for (const one of terminals) if (isAlive(one)) process.kill(one); }
+  });
+
   test("another program on the port is named and left alone, and a project without a server learns what to add", { timeout: 30_000 }, async (t) => {
     const { p, port, order } = await served(t, "Taken");
     const other = createServer((_, r) => r.end("mine")).listen(port, "localhost");
     try {
-      for (const word of ["start", "stop", "restart", "status"]) assert.match(await order(word), /^Taken: something else answers on port \d+\./, word);
+      for (const word of ["start", "stop", "restart", "status"]) assert.match(await order(word), /^Taken: port \d+ is taken by something else: process \d+, .*node/, word);
       assert.equal(await get(port), "mine");
     } finally { other.closeAllConnections(); other.close(); }
     p.registry((index) => { delete index.server; });
     const { code, out } = await p.engine("server", "start");
     assert.equal(code, 1);
-    assert.match(out, /No dev server is set up here[\s\S]*"server": \{ "run": [\s\S]*"runOn": "folderOpen"/);
-    assert.match((await p.engine("server", "status", "now")).out, /^server takes one of start, stop, restart, status, log, so nothing ran: status now/);
+    assert.match(out, /No dev server is set up here[\s\S]*"server": \{ "run": [\s\S]*"runOn": "folderOpen"[\s\S]*ignored: \["\*\*\/TEMP\/\*\*"\]/);
+    assert.match((await p.engine("server", "status", "now")).out, /^server takes one of start, stop, restart, status, log, ports, so nothing ran: status now/);
   });
 });

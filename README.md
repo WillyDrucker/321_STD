@@ -76,7 +76,9 @@ Short rules and a list of nudges: who may push and when, names, comments, docume
 
 ### The dev server
 
-A project can have one, on a port of its own, that starts when you open the project in VS Code. It runs in a terminal you can see. From anywhere else, `node AIDOCS/tools/engine.mjs server` takes `status`, `log`, `restart`, `stop` and `start`, so you and your assistant always know whether it's running and who stopped it. Its log is in `.321` in your home folder, since a server that watches the project would start over at every line. In a project that hasn't set one up yet, the command says what to add.
+A project can have one, on a port of its own, that starts when you open the project in VS Code. It runs in a terminal you can see. From anywhere else, `node AIDOCS/tools/engine.mjs server` takes `status`, `log`, `restart`, `stop` and `start`, so you and your assistant always know whether it's running and who stopped it. When something else has the port, it says which process that is, and `stop` also ends a server of the project that somebody forgot. In a project that hasn't set one up yet, the command says what to add.
+
+All your projects are on one list, so no two of them take the same port. `server ports` shows it, with what runs right now. It keeps a second number for each project, too. A site with a server of its own behind it puts that in the registry as `secondPort`. The list is `ports.json` in `.321` in your home folder, and you can change the numbers there. The logs are next to it, since a server that watches the project would start over at every line.
 
 ## Skills
 

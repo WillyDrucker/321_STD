@@ -40,6 +40,7 @@ Measured in December 2026, on real projects and in fresh sessions.
 - **Most rules had outlived their reason.** Opus 5.6 did six typical tasks four times each with no rules at all. It wrote no em dash and no long comment, and left no old name behind. So 28 rules became 11 short ones, and the small habits are only nudges.
 - **What a session reads shapes what it writes.** In a log full of stock phrases, three of four new entries repeated them. So the notes say what holds today, and not how it came about.
 - **The notes work.** Fresh sessions had to name 15 facts about a large project. With the notes they found 14 to 15. One good page gave 13 in half the time. The repository alone gave 10 to 13 and took the longest.
+- **Five projects had written the same scripts for their server.** Each had 200 to 600 lines, and each had learned alone that an open port isn't a server that works, that a stop has to take the watcher along, and that the log from before a crash is the one you want. Two of them also needed a second port. So that's in `server` now, once.
 - **A second AI is worth its time.** It read the overhaul of a website, and later 321_STD itself. Most of what it named held up, some of it in code that had passed every test.
 
 ## What broke, and what it taught

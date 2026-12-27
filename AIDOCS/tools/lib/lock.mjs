@@ -5,10 +5,10 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { gitOutput, gitRead, isRepository } from "./git.mjs";
-import { nearestFolder, readText } from "./paths.mjs";
+import { isBelow, nearestFolder, readText } from "./paths.mjs";
 
 const NOWHERE = "url.never-leaves-this-pc://.pushInsteadOf";
 const INTERNET = ["https://", "http://", "ssh://", "git://", "git@"];
@@ -24,7 +24,6 @@ const hookPath = (root) => resolve(root, gitRead(root, ["rev-parse", "--git-path
 const hookText = (root) => readText(hookPath(root), 1 << 16) ?? "";
 const refused = (root) => gitOutput(root, ["config", "--local", "--get-all", NOWHERE]).split("\n");
 const change = (root, ...args) => execFileSync("git", ["-C", root, "config", "--local", ...args], { stdio: ["ignore", "ignore", "pipe"] });
-const isBelow = (root, path) => { const way = relative(root, path); return !way.startsWith("..") && !isAbsolute(way); };
 
 // Whether a local project lacks its lock, or a part of it. Without a repository there's nothing to push yet.
 export function needsLock({ privacy }, root) {

@@ -2,6 +2,21 @@
 
 **Purpose:** What each version brought, the newest on top, for whoever wants to know what an update changes. The details are in git. `CHANGELOG.md` in this repository is the blank one every project gets.
 
+## 1.2.0
+
+- **All projects on a PC are on one list of ports,** so no two take the same one. `server ports` shows it with what runs right now. A project gets its line at its first start, and in one without a server, `server` names the next port nobody has. The list is `ports.json` in `.321` in the home folder. A line for a folder that ends in `/*` says where the projects in it start to count.
+- **A site can have a second port,** `secondPort` in the registry, for a server of its own behind it, such as an API. A start needs both free, and the server counts as running once both are open.
+- **`server` says what's in the way.** When something else has the port, it names the process. When a start fails, it shows the end of the log. `status` says when a server gives no answer, when it's still on a port from before a change, and when it runs on scripts from before an update.
+- **`server start` comes back once the server answers.** An AI can run it like any other command. In Claude Code, the server also ends with that session. In a terminal it stays there, as before. `restart` also starts a server that isn't running.
+- **`server stop` ends a forgotten server too,** one that was started on the side or outlived its terminal, with the watcher above it. It only takes a program out of the project's own folder, and names everything else.
+- **The log of the start before is kept,** and `server log` says where both are.
+- **A local project has no name in the sessions of other projects,** since what's read there can end up in their notes.
+- **`server` says to leave `TEMP` out of what a dev server watches.** Vite and Astro watch the whole project. So every page put there reloaded the site, and while the server ran, Windows couldn't move a folder there that had others in it.
+
+A project with scripts of its own that start, stop and watch its server can let them go now. In one that has a server already, add `server: { watch: { ignored: ["**/TEMP/**"] } }` to Vite's settings, or under `vite` in Astro's.
+
+After this update, end a running dev server and start it again. In VS Code that's Ctrl+C in its terminal, then the task "Dev server".
+
 ## 1.1.0
 
 - **A project can be local.** `--local` on the install line is for one that never leaves the PC. Git keeps all of it and refuses every push but one to a folder or a drive, and `/321-AutoPush` only commits there.
@@ -13,7 +28,7 @@
 - **`/321-Update` leaves out what a project doesn't keep,** such as a changelog. `mark` stops at text under a heading of its own, since that got past every limit.
 - **The dev server's log is in `.321` in the home folder,** because a server that watches its project started over at every line. A stop or a restart that didn't work says so.
 
-After this update, restart a running dev server once, so its log is found.
+After this update, end a running dev server and start it again, so its log is found. In VS Code that's Ctrl+C in its terminal. `server restart` isn't enough, since the old script goes on.
 
 ## 1.0.3
 

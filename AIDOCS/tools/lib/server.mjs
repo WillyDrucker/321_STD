@@ -1,184 +1,176 @@
-// server.mjs - the project's dev server, backing the `server` command. A keeper runs it in the terminal that
-// started it, which is VS Code's when the project opens, and takes orders on a local pipe named after the
-// port. So anyone can look at it, stop it or restart it, and that terminal shows who did what.
+// server.mjs - the `server` command: how the project's dev server is, its log, the orders to its keeper, what's in
+// the way when one of them fails, and the ports of all projects on this PC.
 
 import { Buffer } from "node:buffer";
-import { spawn, spawnSync } from "node:child_process";
-import { closeSync, createWriteStream, fstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync } from "node:fs";
-import { connect, createServer } from "node:net";
-import { join } from "node:path";
-import { stripVTControlCharacters } from "node:util";
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 
-import { isFile, isSamePlace, pathAsName, PC_FOLDER, REGISTRY, ROOT } from "./paths.mjs";
-import { localTime } from "./text.mjs";
+import { ask, FREE_MS, inWords, isAside, keep, keepAside, keepers, LOG, LOG_BEFORE, LOOK_MS, NAMELESS, portsOf } from "./keeper.mjs";
+import { ANSWER_MS, endTree, holders, latePorts, openPorts, silentPorts, until } from "./listeners.mjs";
+import { isFile, REGISTRY } from "./paths.mjs";
+import { checkPorts, listedProjects, PORT_LIST, portsHere } from "./ports.mjs";
+import { plural } from "./text.mjs";
 
-export const ORDERS = ["start", "stop", "restart", "status", "log"];
+export const ORDERS = ["start", "stop", "restart", "status", "log", "ports"];
+const STARTS = ["start", "restart"];
 
 const LOG_LINES = 50;
+const LAST_LINES = 15;
 const LOG_BYTES = 1 << 16;
-const READY_MS = 60_000;
-const FREE_MS = 10_000;
-const LOOK_MS = 2_000;
 
-const WINDOWS = process.platform === "win32";
-const PIPES = WINDOWS ? "\\\\.\\pipe\\" : `${PC_FOLDER}/`;
-const PIPE = "321-server-";
-const pipeOf = (port) => `${PIPES}${PIPE}${port}`;
-// Outside the project, since a server that watches all of it would start over at every line. Named after the
-// folder, so two copies of a project never share one.
-const LOG = join(PC_FOLDER, `server-${pathAsName(ROOT)}.log`);
+const howTo = ({ port, secondPort }) => `No dev server is set up here, and a project without one is fine as it is. If this one has a server, add
+what's below, and then start it with this command, so nobody loses sight of it. Whatever else starts one here,
+such as an old .vscode/launch.json, goes.
 
-const HOW = `No dev server is set up here, and a project without one is fine as it is. If this one has a server, add these
-two, and then start it with this command, so nobody loses sight of it. Whatever else starts one here, such as an
-old .vscode/launch.json, goes.
+In ${REGISTRY}, what runs it, and its port. No other project on this PC has this one, so give it to the server in
+its own settings too:
 
-In ${REGISTRY}, what runs it, and a port no other project has:
+  "server": { "run": "pnpm dev", "port": ${port} }
 
-  "server": { "run": "pnpm dev", "port": 3211 }
+If a server of its own runs behind the site, such as an API, \`run\` starts both. Then add "secondPort": ${secondPort},
+where that one listens.
 
 In .vscode/tasks.json, a task that starts it when the project opens. It belongs in git, so where .gitignore has
 .vscode/, make that .vscode/* with !.vscode/tasks.json below it:
 
   { "label": "Dev server", "type": "shell", "command": "node AIDOCS/tools/engine.mjs server start",
     "isBackground": true, "problemMatcher": [], "presentation": { "reveal": "always", "panel": "dedicated" },
-    "runOptions": { "runOn": "folderOpen" } }`;
+    "runOptions": { "runOn": "folderOpen" } }
 
-const who = () => (process.env.CLAUDECODE ? "by Claude" : "from a terminal");
+In the server's own settings, if it watches the whole project as Vite and Astro do, an exception for TEMP. Without
+it every page put there reloads the site, and Windows can't move a folder there that has others in it. In Vite,
+and in Astro under vite:
 
-// Whether anything takes a connection on the port.
-const answers = (port) => new Promise((done) => {
-  const socket = connect({ port, host: "localhost" });
-  const say = (yes) => { socket.destroy(); done(yes); };
-  socket.setTimeout(1000, () => say(false)).on("connect", () => say(true)).on("error", () => say(false));
-});
+  server: { watch: { ignored: ["**/TEMP/**"] } }`;
 
-async function until(met, ms) {
-  for (const end = Date.now() + ms; Date.now() < end;) {
-    if (await met()) return true;
-    await new Promise((next) => setTimeout(next, 200));
-  }
-  return false;
+const isSetUp = (server) => typeof server?.run === "string" && portsOf(server).every(Number.isInteger);
+
+function say(text, failed = false) {
+  console.log(text);
+  if (failed) process.exitCode = 1;
 }
 
-// What the keeper on a port says to an order, or null when there's none. It takes orders only from its own
-// project, and `look` from any.
-const ask = (port, order, ms = 2 * READY_MS) => new Promise((done) => {
-  let said = "";
-  const pipe = connect(pipeOf(port), () => pipe.write(`${JSON.stringify({ order, from: who(), root: ROOT })}\n`));
-  pipe.setTimeout(ms, () => pipe.destroy()).setEncoding("utf8").on("data", (text) => { said += text; }).on("error", () => done(null)).on("close", () => done(said.trim() || null));
-});
-
-// The pipe a keeper takes orders on. There's one for each port, so of two that start at once, one fails here.
-async function openPipe(port) {
-  const pipe = createServer();
-  const listen = () => new Promise((ready, failed) => pipe.once("error", failed).listen(pipeOf(port), ready));
-  mkdirSync(PC_FOLDER, { recursive: true });
-  try { await listen(); } catch (e) {
-    // Outside Windows, a keeper that was killed leaves its pipe behind.
-    if (WINDOWS || e.code !== "EADDRINUSE" || await ask(port, "look", LOOK_MS) !== null) throw e;
-    rmSync(pipeOf(port), { force: true });
-    await listen();
-  }
-  return pipe;
-}
-
-// Runs the server until it's told to end. In a terminal it outlives a stop, so the next start is there too.
-async function keep(name, { run, port }) {
-  const watched = process.stdout.isTTY === true;
-  const orders = await openPipe(port);
-  // The server goes on without a log that can't be written.
-  const log = createWriteStream(LOG).on("error", () => {});
-  const show = (text) => { process.stdout.write(text); log.write(stripVTControlCharacters(text)); };
-  let child = null;
-  let state = "starting";
-  const now = (text) => { state = `${text}, ${localTime(Date.now())}`; show(`[server] ${state}\n`); };
-
-  function kill() {
-    const pid = child?.pid;
-    child = null;
-    if (!pid) return;
-    if (WINDOWS) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
-    else try { process.kill(-pid, "SIGTERM"); } catch { /* it's gone already */ }
-  }
-  const end = (code) => { kill(); log.end(() => process.exit(code)); };
-
-  async function start(from) {
-    if (await answers(port)) { now(`not started ${from}, since something else answers on port ${port}`); return; }
-    // It runs the same whoever starts it, since some servers act differently under an AI.
-    const env = { ...process.env, CLAUDECODE: undefined, ...(watched ? { FORCE_COLOR: "1" } : {}) };
-    const mine = spawn(run, { cwd: ROOT, env, shell: true, stdio: [watched ? "inherit" : "ignore", "pipe", "pipe"], windowsHide: !watched, detached: !WINDOWS });
-    child = mine;
-    for (const stream of [mine.stdout, mine.stderr]) stream.setEncoding("utf8").on("data", show);
-    mine.on("close", (code) => {
-      if (child !== mine) return;
-      child = null;
-      now(`ended by itself with code ${code}`);
-      if (!watched) end(code ?? 1);
-    });
-    now(`starting ${from}`);
-    const up = await until(async () => child !== mine || await answers(port), READY_MS);
-    if (child === mine) now(up ? `running at http://localhost:${port}, started ${from}` : `started ${from}, and nothing answers on port ${port} yet`);
-  }
-  async function stop(from) {
-    kill();
-    const free = await until(async () => !await answers(port), FREE_MS);
-    now(`stopped ${from}${free ? "" : `, but something still answers on port ${port}`}`);
-  }
-
-  // One after the other, except a look at how things are.
-  const does = {
-    start: (from) => (child ? undefined : start(from)),
-    stop: (from) => (child ? stop(from) : undefined),
-    restart: async (from) => { if (child) await stop(from); await start(from); },
-    move: (from) => (watched ? does.start(from) : does.stop(from)),
-  };
-  const orderIn = (line) => { try { return JSON.parse(line); } catch { return {}; } };
-  let turn = Promise.resolve();
-  orders.on("connection", (pipe) => pipe.setEncoding("utf8").on("error", () => {}).once("data", (line) => {
-    const { order = "", from, root } = orderIn(line);
-    if (order !== "look" && !(root && isSamePlace(root, ROOT))) { pipe.end(`Port ${port} belongs to ${name}, in ${ROOT}. Give this project one of its own\n`); return; }
-    if (Object.hasOwn(does, order)) turn = turn.then(() => does[order](from));
-    const leaves = !watched && ["stop", "move"].includes(order);
-    (["status", "look"].includes(order) ? Promise.resolve() : turn).then(() => pipe.end(order === "move" && leaves ? "" : `${name}: ${state}\n`, () => { if (leaves) end(0); }));
-  }));
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) process.on(signal, () => end(0));
-  turn = start(who());
-}
-
-// The ports of all keepers on this PC. Outside Windows, their folder comes with the first one.
-function keepers() {
-  try { return readdirSync(PIPES).filter((pipe) => pipe.startsWith(PIPE)).map((pipe) => pipe.slice(PIPE.length)); } catch { return []; }
-}
-
-function lastLines(path) {
+function lastLines(path, count) {
   const file = openSync(path, "r");
   try {
     const { size } = fstatSync(file);
     const bytes = Buffer.alloc(Math.min(size, LOG_BYTES));
     readSync(file, bytes, 0, bytes.length, size - bytes.length);
-    return bytes.toString("utf8").trimEnd().split(/\r?\n/).slice(-LOG_LINES).join("\n");
+    return bytes.toString("utf8").trimEnd().split(/\r?\n/).slice(-count).join("\n");
   } finally { closeSync(file); }
 }
 
-export async function cmdServer({ project_name: name, server }, order = "status") {
-  if (typeof server?.run !== "string" || !Number.isInteger(server.port)) { console.log(HOW); process.exitCode = 1; return; }
-  const { port } = server;
-  if (order === "log") { console.log(isFile(LOG) ? lastLines(LOG) : `${name}: there's no log yet`); return; }
+// What the keeper last said about the server, each time with the date and time at the end. When that's still
+// "running", something ended both at once.
+const KEEPER_LINE = /^\[server\] (.*, \d{4}-\d\d-\d\d \d\d:\d\d)$/;
+function lastWord() {
+  const said = isFile(LOG) ? lastLines(LOG, LOG_LINES).split("\n").findLast((line) => KEEPER_LINE.test(line)) : undefined;
+  return said ? `. Last in its log: ${said.match(KEEPER_LINE)[1]}` : "";
+}
 
+function showLog(name) {
+  if (!isFile(LOG)) { say(`${name}: there's no log yet`); return; }
+  say(`${lastLines(LOG, LOG_LINES)}\n\nAll of it is in ${LOG}${isFile(LOG_BEFORE) ? `, and the log of the start before in ${LOG_BEFORE}` : ""}`);
+}
+
+// Who has the ones among these ports that are open, or null. A server of this project that nobody keeps was
+// started on the side, or outlived its keeper.
+async function whoHas(ports) {
+  const open = await openPorts(ports);
+  if (open.length === 0) return null;
+  const found = holders(open);
+  const ours = found.filter(({ top }) => top !== null);
+  const names = found.map((one) => one.inWords).join(", and ");
+  return { ours, inWords: `${inWords(open)} ${plural(open.length, "is", "are")} taken by ${ours.length > 0 ? "a server of this project that nobody keeps" : "something else"}${names && `: ${names}`}` };
+}
+
+// Ends what this project left on its ports and names the rest, which stays. Gives whether there was anything.
+async function clear(name, ports) {
+  const { ours = [] } = await whoHas(ports) ?? {};
+  for (const { top, all } of ours) endTree(top, all);
+  if (ours.length > 0) {
+    await latePorts(ports, false, FREE_MS);
+    say(`${name}: ended what nobody kept, ${ours.map((one) => one.inWords).join(", and ")}`);
+  }
+  const left = await whoHas(ports);
+  if (left) say(`${name}: ${left.inWords}. It stays`, true);
+  return ours.length > 0 || left !== null;
+}
+
+// What the keeper of this project's server said, and whatever it can't say itself.
+async function pass(name, order, said, ports) {
+  const isHere = said.startsWith(`${name}: `);
+  const runs = said.startsWith(`${name}: running at `);
+  // Another project's keeper only says whose port it is, and a server that was started has to run.
+  say(said, !isHere || (STARTS.includes(order) && !runs));
+  if (!isHere) return;
+  if (order === "stop") await clear(name, ports);
+  else if (order === "status" && runs) {
+    const silent = await silentPorts(ports);
+    if (silent.length > 0) say(`No answer on ${inWords(silent)} within ${ANSWER_MS / 1000} seconds, so it's busy, hangs or went down. \`server log\` shows what it said last`, true);
+  } else if (order !== "status" && !runs) {
+    const others = said.startsWith(`${name}: not started `) ? await whoHas(ports) : null;
+    say(others ? `${name}: ${others.inWords}${others.ours.length > 0 ? ". `server stop` ends it" : ""}` : `The log ends with:\n${isFile(LOG) ? lastLines(LOG, LAST_LINES) : ""}`);
+  }
+}
+
+// A keeper stays on the port it started with, also after somebody changed it in the registry. Only ours tells us
+// how its server is.
+async function onOldPort(name, port) {
+  for (const old of keepers().filter((one) => one !== port)) {
+    const said = await ask(old, "status", LOOK_MS);
+    if (said?.startsWith(`${name}: `)) return { old, said };
+  }
+  return null;
+}
+
+// Every project on this PC with its ports and how its server is. A local one has no name in other projects'
+// sessions, since what's read there can end up in their notes.
+async function showPorts({ privacy }) {
+  const { projects, starts, fault } = listedProjects();
+  if (fault) { say(fault, true); return; }
+  const rows = await Promise.all(projects.map(async ({ name, port, secondPort, local, setUp }) => {
+    const shown = local && privacy !== "local" ? NAMELESS : name;
+    const said = await ask(setUp ?? port, "look", LOOK_MS);
+    const how = said?.startsWith(`${local ? NAMELESS : name}: `) ? said.slice(said.indexOf(": ") + 2)
+      : !said && (await openPorts([setUp ?? port])).length > 0 ? "something answers there, and nobody keeps it"
+      : setUp ? "not running" : "no server in its registry";
+    return [`${port}  ${secondPort ?? "    "}`, shown, `${how}${setUp && setUp !== port ? `. It's still set up on ${setUp}` : ""}`];
+  }));
+  const width = Math.max(0, ...rows.map(([, name]) => name.length));
+  for (const [ports, name, how] of rows) say(`${ports}  ${name.padEnd(width)}  ${how}`);
+  say(`${rows.length > 0 ? "\n" : ""}The list is ${PORT_LIST}. A project gets its line there when its server first starts.`);
+  for (const { folder, ports } of starts) say(`New ones in ${folder} start at ${ports}.`);
+}
+
+export async function cmdServer(index, order = "status") {
+  const { project_name: name, server } = index;
+  if (order === "ports") { await showPorts(index); return; }
+  if (!isSetUp(server)) { say(howTo(portsHere()), true); return; }
+  if (order === "log") { showLog(name); return; }
+
+  const { port } = server;
+  const ports = portsOf(server);
+  const inTerminal = process.stdout.isTTY === true;
   // Started in a terminal, it moves there from a keeper that has none, so it's where people look for it.
-  const moves = order === "start" && process.stdout.isTTY === true;
+  const moves = order === "start" && inTerminal;
   const said = await ask(port, moves ? "move" : order);
   if (moves) await until(async () => said !== null || await ask(port, "status", LOOK_MS) === null, FREE_MS);
-  if (said !== null) {
-    console.log(said);
-    // Another project's keeper only says whose port it is, and a server that was started has to run.
-    if (!said.startsWith(`${name}: ${["start", "restart"].includes(order) ? "running at " : ""}`)) process.exitCode = 1;
-  } else if (await answers(port)) { console.log(`${name}: something else answers on port ${port}. This command didn't start it, so it can't stop it either`); process.exitCode = 1; }
-  else if (order === "start") { await keep(name, server); return; }
-  else if (order === "restart") { console.log(`${name}: not running, so there's nothing to restart. \`server start\` starts it, and keeps its terminal`); process.exitCode = 1; }
-  else console.log(`${name}: not running`);
+  const against = ["start", "status"].includes(order) ? checkPorts(server, order === "start") : null;
+  const kept = said === null ? await onOldPort(name, port) : null;
 
-  if (order !== "status") return;
-  const others = keepers().filter((other) => other !== String(port)).map((other) => ask(other, "look", LOOK_MS));
-  for (const other of await Promise.all(others)) if (other !== null) console.log(`Also on this PC, ${other}`);
+  if (said !== null) await pass(name, order, said, ports);
+  else if (kept && order === "stop") say(await ask(kept.old, "stop") ?? `${name}: not running`);
+  else if (kept) say(`${kept.said}\nThat's port ${kept.old}, and ${REGISTRY} has ${port} now. \`server stop\` ends it, and a start after that takes the new one`, true);
+  else if (order === "stop") { if (!await clear(name, ports)) say(`${name}: not running`); }
+  else {
+    const others = await whoHas(ports);
+    if (others) say(`${name}: ${others.inWords}${others.ours.length > 0 ? ". `server stop` ends it" : ""}`, true);
+    else if (order === "status") say(`${name}: not running${lastWord()}`);
+    // A terminal keeps the server, even before its port is free, so whoever frees that can start it right there.
+    // Anywhere else the command comes back, since an AI would wait for its end.
+    if (STARTS.includes(order) && (inTerminal || isAside)) { if (against) say(against); await keep(index); return; }
+    if (STARTS.includes(order) && !others) await pass(name, order, await keepAside(port) ?? `${name}: it didn't start`, ports);
+  }
+
+  if (against) say(against);
 }

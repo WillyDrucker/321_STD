@@ -6,7 +6,7 @@ import { dependencyChange, dependencyNames } from "./dependencies.mjs";
 import { gitRead } from "./git.mjs";
 import { ROOT } from "./paths.mjs";
 import { coveredTo, loadState, saveState, sessionId } from "./state.mjs";
-import { localTime, plural, wordCount } from "./text.mjs";
+import { clip, localTime, plural, wordCount } from "./text.mjs";
 import { saidSince } from "./transcript.mjs";
 
 // What another session says can take a moment to reach its transcript.
@@ -16,7 +16,6 @@ const LOG_LINES = 10;
 // A subject's opening says what landed. Some projects write a whole report into one, and
 // ten of those printed in full cost more than the files the pass reads.
 const SUBJECT_CHARS = 100;
-const clip = (line) => (line.length > SUBJECT_CHARS ? `${line.slice(0, SUBJECT_CHARS - 3)}...` : line);
 
 function repositoryLines() {
   try { gitRead(ROOT, ["rev-parse", "--is-inside-work-tree"]); }
@@ -30,7 +29,7 @@ function repositoryLines() {
   let log = "(no commits yet)";
   try { log = gitRead(ROOT, ["log", "--oneline", `-${LOG_LINES}`]).trimEnd() || log; } catch { /* unborn branch */ }
   out.push("recent commits:");
-  for (const line of log.split("\n")) out.push(`  ${clip(line)}`);
+  for (const line of log.split("\n")) out.push(`  ${clip(line, SUBJECT_CHARS)}`);
   return out;
 }
 

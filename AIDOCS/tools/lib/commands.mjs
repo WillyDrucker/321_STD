@@ -28,7 +28,7 @@ export const COMMANDS = {
   server: {
     run: cmdServer,
     words: ORDERS,
-    about: "The project's dev server, as the registry's `server` names it. `start` keeps this terminal for as long as the server is up, so an AI runs that one in the background. `stop`, `restart`, `status` and `log` work from any other, and `status` lists the ones of other projects too.",
+    about: "The project's dev server, as the registry's `server` names it. In a terminal, `start` keeps it for as long as the server is up. Anywhere else it comes back once the server answers, and `stop`, `restart`, `status` and `log` work from everywhere. `ports` lists every project on this PC with its port and what runs there.",
   },
   skills: {
     run: cmdSkills,

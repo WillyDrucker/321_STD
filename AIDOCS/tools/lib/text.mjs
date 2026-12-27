@@ -2,6 +2,8 @@
 
 export const plural = (n, one, many) => (n === 1 ? one : many);
 
+export const clip = (text, limit) => (text.length > limit ? `${text.slice(0, limit - 3)}...` : text);
+
 export const wordCount = (text) => text.split(/\s+/).filter(Boolean).length;
 
 // A text past the limit keeps its opening and its end, and says how much is gone from the middle.
