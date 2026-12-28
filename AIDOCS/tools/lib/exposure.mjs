@@ -6,7 +6,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { filesMatching, gitOutput, publishableFiles, textsInGit, unpushed } from "./git.mjs";
+import { filesMatching, gitOutput, publishableFiles, takenByCase, textsInGit, unpushed } from "./git.mjs";
 import { readText, REGISTRY, ROOT, RULES, SKILLS } from "./paths.mjs";
 
 // GitHub takes no larger file.
@@ -18,6 +18,13 @@ const MAX_BYTES = 100 << 20;
 const isReal = ([match]) => !/example/i.test(match);
 const isMixed = (match) => isReal(match) && /[A-Z]/.test(match[0]) && /[0-9]/.test(match[0]);
 const isFilledIn = (match) => !/your|xxx|example|change|placeholder|dummy|todo|redacted|[<>$*]|\.\.\./i.test(match.at(-1));
+// In 'SECRET = '):text.index(' the quote after the name ends a text, as an odd number of them before it shows, and
+// what follows is code.
+function isText(match) {
+  const quote = match.index + match[0].lastIndexOf(match.at(-1)) - 1;
+  const before = match.input.slice(match.input.lastIndexOf("\n", quote) + 1, quote);
+  return /^\w/.test(match.at(-1)) || before.split(match.input[quote]).length % 2 === 1;
+}
 
 // The shapes a leaked credential takes, each prefix followed by a class bracket so the check never matches
 // its own source. In the last two, the value is the last capture. The second of those is how a shell or a
@@ -30,7 +37,7 @@ const SECRETS = [
   ["an API key", /(?<![A-Za-z0-9])(?:sk-|[rs]k_live_)[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}/g, isMixed],
   ["a private key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/g, isReal],
   ["a JWT", /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, isReal],
-  ["a credential assignment", /\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)[a-z_]*["']?[ \t]*[:=][ \t]*["']([^"'\s]{8,})["']/gi, isFilledIn],
+  ["a credential assignment", /\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)[a-z_]*["']?[ \t]*[:=][ \t]*["']([^"'\s]{8,})["']/gi, (match) => isFilledIn(match) && isText(match)],
   ["a credential assignment", /^[ \t]*(?:export[ \t]+|\$env:)?[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKENS?(?![A-Z])|API_?KEY|PRIVATE_?KEY|(?<![A-Z])PASS(?![A-Z]))[A-Z0-9_]*[ \t]*=[ \t]*(["']?)(?=[^\s"']*[0-9])(?=[^\s"']*[A-Za-z])([A-Za-z0-9_\-+/=.]{8,})\1[ \t]*$/gm, isFilledIn],
 ];
 
@@ -94,10 +101,11 @@ const homeIn = (text, where) => { const at = text.search(HOME_PATH); return at <
 
 export function runExposureChecks(index) {
   const skipNotes = [];
-  let found, skip, inGit, waiting;
+  let found, skip, inGit, waiting, taken;
   try {
     found = publishableFiles(ROOT);
     if (!found) return { errors: {}, warns: {} };
+    taken = takenByCase(ROOT, found.tracked);
     skip = skipped(index, skipNotes);
     // A local project never pushes, so its commits aren't on their way.
     [inGit, waiting] = [textsInGit(ROOT), index.privacy === "local" ? { files: [], added: new Map() } : unpushed(ROOT, skip.globs)];
@@ -136,7 +144,13 @@ export function runExposureChecks(index) {
   for (const [rel, text] of waiting.added ?? []) checkText(rel, text, () => ", in a commit no remote has yet,");
 
   const left = index.privacy === "private" && existsSync(join(ROOT, ".git")) ? IN_GIT.filter((rel) => existsSync(join(ROOT, rel)) && !found.files.includes(rel)) : [];
-  const warns = { "Machine paths": homes, "Left out of git": left.map((rel) => `git ignores ${rel}, so a clone or a cloud session goes without it. Take the line that names it out of .gitignore`) };
+  const warns = {
+    "Machine paths": homes,
+    "Left out of git": [
+      ...left.map((rel) => `git ignores ${rel}, so a clone or a cloud session goes without it. Take the line that names it out of .gitignore`),
+      ...taken.map(({ rule, where, files: [first, ...more] }) => `${rule} in ${where}, also takes ${first}${more.length > 0 ? ` and ${more.length} more` : ""}, since capitals don't count on this PC, so no commit gets ${more.length > 0 ? "them" : "it"}. With a / in front, the rule only takes what's right beside .gitignore. If git should leave this out, give it a line of its own`),
+    ],
+  };
   if (skipNotes.length > 0) warns["Secret scan skips"] = skipNotes;
   if (waiting.added === null) warns["Not checked"] = ["the commits no remote has yet are too much to read, so only the names of their files were checked. Look through them for secrets yourself before you push"];
   return { errors: { Exposure: errors }, warns };

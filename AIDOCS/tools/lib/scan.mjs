@@ -59,14 +59,14 @@ export function measured(passedOver) {
   return { count: files.length, toSettle: found(TO_SETTLE), toLookAt: found(TO_LOOK_AT) };
 }
 
-// What the audit file has settled for a measure, as a yes or no for a path. A bullet there counts when it
-// has the measure's name, and it covers each file, folder or glob it has in backticks.
+// What the audit file has settled for a measure, as a yes or no for a path. A bullet there, up to the next one or an
+// empty line, counts for each measure it names, and covers each file, folder or glob it has in backticks.
 function settledFor(index) {
   const lines = (readNote(index, "DEV-AUDIT") ?? "").split(/\r?\n/);
   const at = sectionBounds(lines, "Settled exceptions");
-  const bullets = at ? lines.slice(at.start, at.end).filter((line) => /^\s*[-*] /.test(line)) : [];
+  const bullets = (at ? lines.slice(at.start, at.end) : []).join("\n").split(/\n(?=\s*[-*] |\s*\n)/).filter((part) => /^\s*[-*] /.test(part)).map((part) => part.replace(/\s+/g, " "));
   return (name) => {
-    const paths = bullets.filter((line) => line.toLowerCase().includes(name)).flatMap((line) => [...line.matchAll(/`([^`]+)`/g)].map(([, path]) => path));
+    const paths = bullets.filter((bullet) => bullet.toLowerCase().includes(name)).flatMap((bullet) => [...bullet.matchAll(/`([^`]+)`/g)].map(([, path]) => path));
     const folders = paths.map((path) => path.replace(/\/?$/, "/"));
     const covered = paths.length > 0 ? filesMatching(ROOT, paths) : null;
     return (rel) => paths.includes(rel) || folders.some((folder) => rel.startsWith(folder)) || covered?.has(rel) === true;

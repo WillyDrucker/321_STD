@@ -78,7 +78,7 @@ Short rules and a list of nudges: who may push and when, names, comments, docume
 
 A project can have one, on a port of its own, that starts when you open the project in VS Code. It runs in a terminal you can see. From anywhere else, `node AIDOCS/tools/engine.mjs server` takes `status`, `log`, `restart`, `stop` and `start`, so you and your assistant always know whether it's running and who stopped it. When something else has the port, it says which process that is, and `stop` also ends a server of the project that somebody forgot. In a project that hasn't set one up yet, the command says what to add.
 
-All your projects are on one list, so no two of them take the same port. `server ports` shows it, with what runs right now. It keeps a second number for each project, too. A site with a server of its own behind it puts that in the registry as `secondPort`. The list is `ports.json` in `.321` in your home folder, and you can change the numbers there. The logs are next to it, since a server that watches the project would start over at every line.
+All your projects are on one list, so no two of them take the same port. `server ports` shows it, with what runs right now. It keeps a second number for each project, too. A site with a server of its own behind it puts that in the registry as `secondPort`. There, `healthPath` can name a lighter address to ask whether the site is alive, and `beforeStop` a script that runs before the server ends. The list is `ports.json` in `.321` in your home folder, and you can change the numbers there. The logs are next to it, since a server that watches the project would start over at every line.
 
 ## Skills
 
@@ -87,7 +87,7 @@ All your projects are on one list, so no two of them take the same port. `server
 | `/321-Update` | Brings the notes up to date, so a new session can take over. `-FULL` checks every section. |
 | `/321-AutoPush` | Updates the notes, runs the checks, commits, pushes and follows the project's release steps. `-FULL` checks every section of the notes first. |
 | `/321-DevAudit` | Makes the code and the docs lean, consistent and clearly named, on the framework's own standards, while everything keeps working. Alone it takes what changed since the last audit. `-AUTO` goes over the whole project. `-FULL` overhauls it file by file, new major versions of its packages and leftovers included. |
-| `/321-Compact` | Compacts the session at once, with nothing to paste. Needs the plugin below. |
+| `/321-Compact` | Puts Claude's own `/compact` in the prompt box, with a brief on what to keep. Add a line if you like, and press Enter. Needs the plugin below. |
 | `/321-StartWatcher` | Talks with you on a code page you host, while you're away from the PC. `/321-StopWatcher` ends it, and with `-FULL` takes the project off the page. |
 | `/321-UpdateSync` | Brings the project's copy of 321_STD up to date. |
 | `/321-Install` | Puts 321_STD on a project, new or old. Needs the plugin below. |
@@ -114,7 +114,7 @@ If a shared file did get changed in your project, `doctor` says so. The next upd
 
 ## The plugin
 
-It's there in every folder, with or without 321_STD. It adds `/321-Install` and `/321-Compact`, and it tells every compaction what to keep, the automatic ones too: what comes next, what waits on you, what isn't decided yet and what's easy to break. Type this in Claude Code:
+It's there in every folder, with or without 321_STD. It adds `/321-Install` and `/321-Compact`, and it gives every compaction the same brief on what to keep, the automatic ones too: what comes next, what waits on you, what isn't decided yet and what's easy to break. Type this in Claude Code:
 
 ```
 /plugin install 321_STD --marketplace WillyDrucker/321_STD

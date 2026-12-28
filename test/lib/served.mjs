@@ -37,14 +37,15 @@ export async function served(t, name, { behind = false, with: neighbor = null } 
     return { ended: new Promise((done) => keeper.on("close", done)) };
   };
   const order = async (word) => (await p.engine("server", word)).out;
-  // How things are, once the keeper has seen the server answer.
-  const up = async () => {
+  // How things are, once the server got there. A failed `fetch` wouldn't show that it's gone, since Node 22 gives a
+  // connection up when this process was busy for a moment.
+  const once = (state) => async () => {
     for (let i = 0; i < 50; i += 1) {
       const said = await order("status");
-      if (said.startsWith(`${name}: running at`)) return said;
+      if (said.startsWith(`${name}: ${state}`)) return said;
       await new Promise((next) => setTimeout(next, 100));
     }
-    return "it never ran";
+    return `it never said "${state}"`;
   };
-  return { p, port, secondPort, start, order, up };
+  return { p, port, secondPort, start, order, up: once("running at"), down: once("not running") };
 }

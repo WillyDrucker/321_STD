@@ -48,6 +48,25 @@ export const publishableFiles = (root) => askRepository(root, () => {
   return { files: [...tracked, ...list(["--others", "--exclude-standard"])], tracked: new Set(tracked) };
 });
 
+// The untracked files an ignore rule only takes because git doesn't tell capitals apart on this PC, as DB/ takes
+// server/db on Windows: for each rule its place and those files. Git still knows a tracked one by any capitals.
+export function takenByCase(root, tracked) {
+  const untracked = (...setting) => gitRead(root, [...setting, "ls-files", "-z", "--others", "--exclude-standard"]).split("\0").filter(Boolean);
+  const known = new Set([...untracked(), ...[...tracked].map((rel) => rel.toLowerCase())]);
+  const taken = untracked("-c", "core.ignoreCase=false").filter((rel) => !known.has(rel) && !known.has(rel.toLowerCase()));
+  if (taken.length === 0) return [];
+  // Four parts for each path: the file the rule is in, its line, the rule and the path.
+  const parts = spawnSync("git", ["-C", root, "check-ignore", "-v", "-z", "--stdin"], { input: taken.join("\0"), encoding: "utf8", maxBuffer: BUFFER }).stdout.split("\0");
+  const rules = new Map();
+  for (let i = 0; i + 3 < parts.length; i += 4) {
+    const [file, line, rule, rel] = parts.slice(i, i + 4);
+    const where = `${file}, line ${line}`;
+    if (!rules.has(where)) rules.set(where, { rule, where, files: [] });
+    rules.get(where).files.push(rel);
+  }
+  return [...rules.values()];
+}
+
 // The text git has of each file whose copy on disk is another one by now, or gone. A commit or a push takes
 // git's.
 export function textsInGit(root) {

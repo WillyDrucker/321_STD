@@ -2,6 +2,23 @@
 
 **Purpose:** What each version brought, the newest on top, for whoever wants to know what an update changes. The details are in git. `CHANGELOG.md` in this repository is the blank one every project gets.
 
+## 1.3.0
+
+- **`/321-Compact` shows you the brief first.** It puts Claude's own `/compact` in the prompt box, with a brief on what to keep. Add a line if you like, and press Enter. That works while Claude is busy, too. Before, the session was compacted at once, and VS Code showed nothing while it ran.
+- **`hold` keeps the project as it is, for work in sections.** `node AIDOCS/tools/engine.mjs hold <name>` keeps the whole state under a name, with nothing staged or committed, and puts what changed since the last one in a patch in `TEMP/DEV-AUDIT`. `hold end` takes the states away again, but not while the first one has something that's in no commit.
+- **`/321-DevAudit` knows what six full audits taught.** It works with `hold`. It asks who still reads what the code deletes, even the last one there is, looks for names the code builds from parts, and puts a test on a name users hold before it changes. It tries real data and only counts it. With `-FULL` it reads all of the code again at the end, in one go.
+- **`/321-AutoPush` dates the changelog first and checks after that,** so the checks run on exactly what goes out.
+- **`doctor` names a file that git leaves out by accident.** On Windows, `DB/` in `.gitignore` also takes `server/db`, so a new file there got into no commit, and nobody heard of it.
+- **`doctor` no longer takes a text the code looks for as a password.**
+- **`scan` reads the commands in documents too,** and names a script that isn't there any more.
+- **One settled exception can hold several files and several names from `scan`,** over as many lines as it needs.
+- **`status` can ask a lighter address.** `healthPath` in the registry names it, such as `/status` for Expo, which builds a whole website for `/`.
+- **A script can run before the server ends.** `beforeStop` in the registry names it, and it gets up to four seconds. With Ctrl+C or a closed terminal it runs too, but the server itself is mostly gone by then.
+- **`server stop` also ends a forgotten server that was started by a short path,** such as `node scripts/dev.mjs`, with the watcher above it.
+- **The log says which session of Claude started or stopped the server.**
+
+After this update, end a running dev server and start it again. In VS Code that's Ctrl+C in its terminal, then the task "Dev server".
+
 ## 1.2.0
 
 - **All projects on a PC are on one list of ports,** so no two take the same one. `server ports` shows it with what runs right now. A project gets its line at its first start, and in one without a server, `server` names the next port nobody has. The list is `ports.json` in `.321` in the home folder. A line for a folder that ends in `/*` says where the projects in it start to count.

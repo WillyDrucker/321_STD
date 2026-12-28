@@ -4,9 +4,9 @@
 import { spawnSync } from "node:child_process";
 import { request } from "node:http";
 import { connect } from "node:net";
-import { basename, isAbsolute } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 
-import { isBelow, ROOT } from "./paths.mjs";
+import { isBelow, isFile, ROOT } from "./paths.mjs";
 import { clip } from "./text.mjs";
 
 const OPEN_MS = 1_000;
@@ -24,8 +24,8 @@ const isOpen = (port) => new Promise((done) => {
 
 // Whether nothing comes back when a port is asked for a page, because it hangs or because it's closed. Any answer
 // will do, an error or a sign-in too.
-const isSilent = (port) => new Promise((done) => {
-  const ask = request({ port, host: "localhost", method: "HEAD", timeout: ANSWER_MS }, (answer) => { answer.destroy(); done(false); });
+const isSilent = (port, path) => new Promise((done) => {
+  const ask = request({ port, path, host: "localhost", method: "HEAD", timeout: ANSWER_MS }, (answer) => { answer.destroy(); done(false); });
   ask.on("timeout", () => { done(true); ask.destroy(); }).on("error", (e) => done(e.code === "ECONNREFUSED")).end();
 });
 
@@ -34,7 +34,8 @@ async function those(ports, are) {
   return ports.filter((_, i) => found[i]);
 }
 export const openPorts = (ports) => those(ports, isOpen);
-export const silentPorts = (ports) => those(ports, isSilent);
+// Asks the first port for `path`, and what's behind it for a page.
+export const silentPorts = (ports, path = "/") => those(ports, (port) => isSilent(port, port === ports[0] ? path : "/"));
 
 export async function until(met, ms) {
   for (const end = Date.now() + ms; Date.now() < end;) {
@@ -72,12 +73,13 @@ function processes(ports) {
 
 const partsOf = (command) => [...command.matchAll(/"([^"]*)"|(\S+)/g)].map(([, quoted, bare]) => quoted ?? bare);
 
-// Whether a command runs a program of this project: the program, or the script Node runs, is in its folder. The
-// folder anywhere else in a command proves nothing. VS Code's has it, and ending that would take every session along.
+// Whether a command runs a program of this project: the program, or the script Node runs, is in its folder. No
+// system says where a short path starts, so that counts when this project has such a script. The folder anywhere else
+// in a command proves nothing. VS Code's has it, and ending that would take every session along.
 function isOurs(command) {
   const [program = "", ...rest] = partsOf(command);
   const script = /(^|[\\/])node(\.exe)?$/i.test(program) ? rest.find((part) => !part.startsWith("-")) ?? "" : "";
-  return [program, script].some((path) => isAbsolute(path) && isBelow(ROOT, path));
+  return [program, script].some((path) => isAbsolute(path) && isBelow(ROOT, path)) || (script !== "" && !isAbsolute(script) && isFile(join(ROOT, script)));
 }
 
 // Who has these ports, as far as the system says. For one of ours, `top` is the process to end: the furthest up

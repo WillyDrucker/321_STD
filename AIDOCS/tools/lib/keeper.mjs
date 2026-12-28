@@ -2,7 +2,7 @@
 // local pipe named after the port. It goes on for days, and an error in here would leave the server without it. So
 // whatever can fail or takes time is for the command that asks.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, createWriteStream, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { join } from "node:path";
@@ -16,6 +16,8 @@ import { localTime, plural } from "./text.mjs";
 const READY_MS = 60_000;
 const SLOW_MS = 600_000;
 const LAST_WORD_MS = 1_000;
+// A terminal that closes leaves five seconds for everything in it.
+const BEFORE_STOP_MS = 4_000;
 const TERMINAL_MS = 1_000;
 const SESSION_MS = 5_000;
 export const FREE_MS = 10_000;
@@ -41,7 +43,9 @@ export const NAMELESS = "a local project";
 export const portsOf = ({ port, secondPort }) => (secondPort ? [port, secondPort] : [port]);
 export const inWords = (ports) => `${plural(ports.length, "port", "ports")} ${ports.join(" and ")}`;
 
-const who = () => (process.env.CLAUDECODE ? "by Claude" : "from a terminal");
+// Which session it was, too, since more than one can work in a project.
+const session = process.env.CLAUDE_CODE_SESSION_ID ? ` in session ${process.env.CLAUDE_CODE_SESSION_ID.slice(0, 8)}` : "";
+export const who = () => (process.env.CLAUDECODE ? `by Claude${session}` : "from a terminal");
 const isAlive = (pid) => { try { return process.kill(pid, 0); } catch (e) { return e.code === "EPERM"; } };
 const thisScript = () => { try { return readFileSync(fileURLToPath(import.meta.url), "utf8"); } catch { return ""; } };
 
@@ -83,7 +87,7 @@ async function openPipe(port) {
 
 // Runs the server until it's told to end. In a terminal it outlives a stop, so the next start is there too.
 export async function keep({ project_name: name, privacy, server }) {
-  const { run, port, secondPort } = server;
+  const { run, port, secondPort, beforeStop } = server;
   const ports = portsOf(server);
   const local = privacy === "local";
   const nameElsewhere = local ? NAMELESS : name;
@@ -96,6 +100,7 @@ export async function keep({ project_name: name, privacy, server }) {
   const show = (text) => { process.stdout.write(text); log.write(stripVTControlCharacters(text)); };
   const startedAs = thisScript();
   let child = null;
+  let toFinish = false;
   let state = "starting";
   const now = (text) => { state = `${text}, ${localTime(Date.now())}`; show(`[server] ${state}\n`); };
 
@@ -103,6 +108,14 @@ export async function keep({ project_name: name, privacy, server }) {
     const pid = child?.pid;
     child = null;
     if (pid) endTree(pid);
+  }
+  // Once for each start. A terminal that closes takes the server down at the same moment, so whether that's still
+  // there says nothing.
+  function finish() {
+    if (!toFinish) return;
+    toFinish = false;
+    const { stdout, stderr, error } = spawnSync(process.execPath, [fromRoot(beforeStop)], { cwd: ROOT, encoding: "utf8", windowsHide: true, timeout: BEFORE_STOP_MS });
+    show(`${stdout ?? ""}${stderr ?? ""}${error ? `[server] ${beforeStop}: ${error.message}\n` : ""}`);
   }
   const end = (code) => { kill(); log.end(() => process.exit(code)); };
 
@@ -113,6 +126,7 @@ export async function keep({ project_name: name, privacy, server }) {
     const env = { ...process.env, CLAUDECODE: undefined, [ASIDE]: undefined, ...(watched ? { FORCE_COLOR: "1" } : {}) };
     const mine = spawn(run, { cwd: ROOT, env, shell: true, stdio: [watched ? "inherit" : "ignore", "pipe", "pipe"], windowsHide: !watched, detached: !WINDOWS });
     child = mine;
+    toFinish = typeof beforeStop === "string";
     for (const stream of [mine.stdout, mine.stderr]) stream.setEncoding("utf8").on("data", show);
     mine.on("close", (code) => {
       if (child !== mine) return;
@@ -134,6 +148,7 @@ export async function keep({ project_name: name, privacy, server }) {
     latePorts(ports, true, SLOW_MS, gone).then((still) => { if (!gone() && still.length === 0) running(); });
   }
   async function stop(from) {
+    finish();
     kill();
     const late = await latePorts(ports, false, FREE_MS);
     now(`stopped ${from}${late.length === 0 ? "" : `, but something still answers on ${inWords(late)}`}`);
@@ -169,10 +184,10 @@ export async function keep({ project_name: name, privacy, server }) {
       pipe.end(order === "move" && leaves ? "" : answerTo(order), () => { if (leaves) end(0); });
     });
   }));
-  const endWith = (what) => { now(`ended with ${what}`); end(0); };
+  const endWith = (what) => { now(`ended with ${what}`); finish(); end(0); };
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) process.on(signal, () => endWith("its terminal"));
   // A server without a terminal ends with the session that started it, where Claude Code says which process that is.
-  const session = Number(process.env.CLAUDE_PID);
-  if (session && isAlive(session)) setInterval(() => { if (!watched && !isAlive(session)) endWith("the session that started it"); }, SESSION_MS).unref();
+  const starter = Number(process.env.CLAUDE_PID);
+  if (starter && isAlive(starter)) setInterval(() => { if (!watched && !isAlive(starter)) endWith("the session that started it"); }, SESSION_MS).unref();
   turn = start(who());
 }

@@ -2,13 +2,13 @@
 // the way when one of them fails, and the ports of all projects on this PC.
 
 import { Buffer } from "node:buffer";
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync } from "node:fs";
 
-import { ask, FREE_MS, inWords, isAside, keep, keepAside, keepers, LOG, LOG_BEFORE, LOOK_MS, NAMELESS, portsOf } from "./keeper.mjs";
+import { ask, FREE_MS, inWords, isAside, keep, keepAside, keepers, LOG, LOG_BEFORE, LOOK_MS, NAMELESS, portsOf, who } from "./keeper.mjs";
 import { ANSWER_MS, endTree, holders, latePorts, openPorts, silentPorts, until } from "./listeners.mjs";
-import { isFile, REGISTRY } from "./paths.mjs";
+import { isFile, PC_FOLDER, REGISTRY } from "./paths.mjs";
 import { checkPorts, listedProjects, PORT_LIST, portsHere } from "./ports.mjs";
-import { plural } from "./text.mjs";
+import { localTime, plural } from "./text.mjs";
 
 export const ORDERS = ["start", "stop", "restart", "status", "log", "ports"];
 const STARTS = ["start", "restart"];
@@ -27,7 +27,13 @@ its own settings too:
   "server": { "run": "pnpm dev", "port": ${port} }
 
 If a server of its own runs behind the site, such as an API, \`run\` starts both. Then add "secondPort": ${secondPort},
-where that one listens.
+where that one listens. Don't start one with \`node --watch\`. On Windows that also restarts it when a file is only
+read.
+
+\`status\` asks for / to see whether the site still answers. Where a page is much work, as in Expo, "healthPath" names
+a lighter address, such as "/status". A script in "beforeStop", such as "scripts/finish.mjs", runs before the server
+gets ended, for up to four seconds. With Ctrl+C or a closed terminal it runs too, but the server itself is mostly gone
+by then.
 
 In .vscode/tasks.json, a task that starts it when the project opens. It belongs in git, so where .gitignore has
 .vscode/, make that .vscode/* with !.vscode/tasks.json below it:
@@ -83,13 +89,19 @@ async function whoHas(ports) {
   return { ours, inWords: `${inWords(open)} ${plural(open.length, "is", "are")} taken by ${ours.length > 0 ? "a server of this project that nobody keeps" : "something else"}${names && `: ${names}`}` };
 }
 
+// Only while no keeper writes there. Whoever finds the server gone reads why.
+function noteInLog(text) {
+  try { mkdirSync(PC_FOLDER, { recursive: true }); appendFileSync(LOG, `[server] ${text} ${who()}, ${localTime(Date.now())}\n`); } catch { /* it's only a note */ }
+}
+
 // Ends what this project left on its ports and names the rest, which stays. Gives whether there was anything.
-async function clear(name, ports) {
+async function clear(name, ports, note = () => {}) {
   const { ours = [] } = await whoHas(ports) ?? {};
   for (const { top, all } of ours) endTree(top, all);
   if (ours.length > 0) {
     await latePorts(ports, false, FREE_MS);
     say(`${name}: ended what nobody kept, ${ours.map((one) => one.inWords).join(", and ")}`);
+    note("ended what nobody kept");
   }
   const left = await whoHas(ports);
   if (left) say(`${name}: ${left.inWords}. It stays`, true);
@@ -97,7 +109,8 @@ async function clear(name, ports) {
 }
 
 // What the keeper of this project's server said, and whatever it can't say itself.
-async function pass(name, order, said, ports) {
+async function pass({ project_name: name, server }, order, said) {
+  const ports = portsOf(server);
   const isHere = said.startsWith(`${name}: `);
   const runs = said.startsWith(`${name}: running at `);
   // Another project's keeper only says whose port it is, and a server that was started has to run.
@@ -105,7 +118,7 @@ async function pass(name, order, said, ports) {
   if (!isHere) return;
   if (order === "stop") await clear(name, ports);
   else if (order === "status" && runs) {
-    const silent = await silentPorts(ports);
+    const silent = await silentPorts(ports, server.healthPath);
     if (silent.length > 0) say(`No answer on ${inWords(silent)} within ${ANSWER_MS / 1000} seconds, so it's busy, hangs or went down. \`server log\` shows what it said last`, true);
   } else if (order !== "status" && !runs) {
     const others = said.startsWith(`${name}: not started `) ? await whoHas(ports) : null;
@@ -158,10 +171,12 @@ export async function cmdServer(index, order = "status") {
   const against = ["start", "status"].includes(order) ? checkPorts(server, order === "start") : null;
   const kept = said === null ? await onOldPort(name, port) : null;
 
-  if (said !== null) await pass(name, order, said, ports);
+  if (said !== null) await pass(index, order, said);
   else if (kept && order === "stop") say(await ask(kept.old, "stop") ?? `${name}: not running`);
   else if (kept) say(`${kept.said}\nThat's port ${kept.old}, and ${REGISTRY} has ${port} now. \`server stop\` ends it, and a start after that takes the new one`, true);
-  else if (order === "stop") { if (!await clear(name, ports)) say(`${name}: not running`); }
+  else if (order === "stop") {
+    if (!await clear(name, ports, noteInLog)) say(`${name}: not running`);
+  }
   else {
     const others = await whoHas(ports);
     if (others) say(`${name}: ${others.inWords}${others.ours.length > 0 ? ". `server stop` ends it" : ""}`, true);
@@ -169,7 +184,7 @@ export async function cmdServer(index, order = "status") {
     // A terminal keeps the server, even before its port is free, so whoever frees that can start it right there.
     // Anywhere else the command comes back, since an AI would wait for its end.
     if (STARTS.includes(order) && (inTerminal || isAside)) { if (against) say(against); await keep(index); return; }
-    if (STARTS.includes(order) && !others) await pass(name, order, await keepAside(port) ?? `${name}: it didn't start`, ports);
+    if (STARTS.includes(order) && !others) await pass(index, order, await keepAside(port) ?? `${name}: it didn't start`);
   }
 
   if (against) say(against);

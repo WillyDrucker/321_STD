@@ -1,35 +1,33 @@
-// compact.ts - compacting with nothing to paste. `/321-Compact` compacts the session by itself, and
-// every compaction of the main conversation, typed or automatic, is told what to keep. If a hook
-// fails, Claude Code skips it and goes on as it would without the plugin.
+// compact.ts - Claude's own /compact, with our brief on what to keep. `/321-Compact` puts both into the prompt
+// box, so a person sees the brief, can add to it, and starts it with Enter. Every other compaction of the main
+// conversation gets the brief by itself. If a hook fails, Claude Code goes on as it would without the plugin.
 
-import type { EngineInterface, Register } from 'claude-code'
+import type { Register } from 'claude-code'
 
 const NAME = '321-Compact'
-const KEEP = `Write the summary for someone who never saw this conversation. Besides the usual, keep:
+const OPENING = 'Write the summary for someone who never saw this conversation.'
+const BRIEF = `${OPENING} Besides the usual, keep:
 - what comes next, which files to open first, and what waits on the user
 - what was raised but not decided, ideas set aside for later, and any offer still open
 - anything with a date or a time limit
 - rules and decisions the user confirmed that no file holds yet, in their own words
 - what is easy to break, what has to happen in a certain order, and any file, folder or process still in use`
 
-function compactSoon($: EngineInterface, args: string) {
-  // The compaction waits for the session to be idle, so awaiting it in a hook would never end.
-  $.clock.after(0, () => {
-    $.command.run({ command: 'compact', args }).catch((err) => $.ui.toast(`Compacting failed: ${err.message}`))
-  })
-  return { text: 'Compacting this session.' }
-}
-
 export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: NAME, description: 'Compact this session now, and keep what the work still needs.', argumentHint: '[what else to keep]' })
+    // Typed while Claude works, it fills the box at once, not when the turn is over.
+    await $.command.register({ name: NAME, description: 'Compact this session, with a brief on what to keep that you see first.', immediate: true })
     return next(e)
   })
 
-  on('command.run', { command: NAME }, ($, e) => compactSoon($, e.args))
+  // The person starts it, not the plugin: VS Code shows no progress for a compaction a plugin runs.
+  on('command.run', { command: NAME }, async ($, e) => {
+    const { isFilled } = await $.prompt.fill({ text: `/compact ${[BRIEF, e.args.trim()].filter(Boolean).join('\n- ')}` })
+    return { text: isFilled ? 'Press Enter to compact with this brief. Add a line first if something else has to stay.' : 'Type /compact here. The brief on what to keep goes along by itself.' }
+  })
 
-  // A subagent's own compaction is left alone, since none of this is about its work.
+  // A subagent's own compaction is left alone, and a brief from the box stays the way the person left it.
   on('session.compact', (_$, e, next) =>
-    e.agentId ? next(e) : next({ ...e, instructions: [KEEP, e.instructions].filter(Boolean).join('\n\n') }),
+    e.agentId || e.instructions?.startsWith(OPENING) ? next(e) : next({ ...e, instructions: [BRIEF, e.instructions].filter(Boolean).join('\n\n') }),
   )
 }

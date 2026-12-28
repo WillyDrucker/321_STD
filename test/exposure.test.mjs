@@ -31,6 +31,7 @@ test("a secret in a file git tracks, or would take next, is an error with its fi
   await laid({ "KEYS.md": `OPENAI=sk-${"Ab9%".repeat(8).replaceAll("%", "")}\n` }, finds(/"KEYS\.md" line 1 looks like an API key/));
   await laid({ "pay.mjs": `pay("${["sk", "live", "Ab9".repeat(8)].join("_")}");\n` }, finds(/"pay\.mjs" line 1 looks like an API key/));
   await laid({ "quoted.sh": 'export DB_PASSWORD="Pr0dS3cretValue99"\n' }, finds(/"quoted\.sh" line 1 looks like/));
+  await laid({ "sign.json": `{"name":"us","password":")Pr0d${"S3cret"}+"}\n` }, finds(/"sign\.json" line 1 looks like a credential assignment/));
   await laid({ "pair.md": `Like ${AWS("Q").slice(0, -7)}EXAMPLE, but ${AWS("Q")}.\n` }, finds(/"pair\.md" line 1 looks like an AWS access key/));
   await laid({ "dump.sql": `${"insert into days values (1);\n".repeat(50_000)}-- ${AWS("Q")}\n` }, finds(/"dump\.sql" line 50001 looks like an AWS access key/));
 });
@@ -114,7 +115,27 @@ test("an example, a placeholder, a shell variable and a plain slug are no secret
     "deploy.sh": "export DB_PASSWORD=changeme123\nPASSWORD=${PASSWORD}\nAKIAIOSFODNN7EXAMPLE is the documented sample key\n",
     "SLUGS.md": "the-desk-sync-landed-the-watcher-on-the-page-for-the-session\n",
     "settings.sh": "TOKENIZER=cl100k_base\nCOMPASS=release2026\nBYPASS_CACHE=v2-assets\n",
+    // The quote after the name ends a text there, and what follows is code.
+    "cut.py": "head = text[text.index('SECRET = '):text.index('def go')]\n",
+    "ask.js": 'get("/me?access_token="+encodeURIComponent(mine)+"&all=1");\n',
   }, passes);
+});
+
+test("a file that git leaves out only because capitals don't count is named with the rule that takes it", async () => {
+  const q = await project("Capitals", { git: true });
+  q.git("config", "core.ignoreCase", "true");
+  const ignore = q.read(".gitignore");
+  q.write(".gitignore", `${ignore}\nDB/\n`);
+  q.write("server/db/old.ts", "export const old = 1;\n");
+  q.git("add", "-f", "server/db/old.ts");
+  q.commit();
+  assert.deepEqual(await q.engine("doctor"), { code: 0, out: IN_ORDER }, "nothing is left out yet");
+  for (const rel of ["server/db/new.ts", "server/db/next.ts", "src/temp/kept.ts", "DB/site.sqlite", "TEMP/note.md"]) q.write(rel, `${rel}\n`);
+  const { code, out } = await q.engine("doctor");
+  assert.equal(code, 0, "it only warns");
+  assert.match(out, /^warning: \[Left out of git\] DB\/ in \.gitignore, line \d+, also takes server\/db\/new\.ts and 1 more, [^\n]*\nwarning: \[Left out of git\] TEMP\/ in \.gitignore, line \d+, also takes src\/temp\/kept\.ts, [^\n]*\ndoctor: 0 errors, 2 warnings\.\n$/);
+  q.write(".gitignore", `${ignore.replace("TEMP/", "/TEMP/")}\n/DB/\n`);
+  assert.doesNotMatch((await q.engine("doctor")).out, /also takes/);
 });
 
 test("what stays on this PC is ignored, and found when git tracks it all the same", async () => {

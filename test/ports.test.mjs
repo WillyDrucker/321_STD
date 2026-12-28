@@ -112,6 +112,31 @@ describe("the ports of all projects", { concurrency: true }, () => {
     assert.match(await order("stop"), /^Side: not running\n$/);
   });
 
+  test("a server started by a short path is this project's when the script is, and the log says who ended it", { timeout: 40_000 }, async (t) => {
+    const { p, port, start, order, up } = await served(t, "Short");
+    Object.assign(p.env, { CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "0123abcd-4567-89ab-cdef-0123456789ab" });
+    const answers = async () => { while (await get(port) === null) await new Promise((next) => setTimeout(next, 100)); };
+    const aside = (folder, ...args) => { const it = spawn(process.execPath, args, { cwd: folder, stdio: "ignore" }); return { it, ended: new Promise((done) => it.on("close", done)) }; };
+    const watcher = aside(p.root, "--watch", "web.mjs");
+    t.after(() => watcher.it.kill());
+    await answers();
+    assert.match(await order("stop"), /^Short: ended what nobody kept, process \d+, .*web\.mjs/);
+    await watcher.ended;
+    assert.equal(await get(port), null);
+    assert.match(await order("status"), /^Short: not running\. Last in its log: ended what nobody kept by Claude in session 0123abcd, \d{4}-[^\n]*\n$/);
+    start();
+    await up();
+    assert.match(await order("stop"), /^Short: stopped by Claude in session 0123abcd, /);
+    // Another project's, which is none of this one's scripts.
+    const elsewhere = await project("Elsewhere");
+    elsewhere.write("other.mjs", p.read("web.mjs"));
+    const other = aside(elsewhere.root, "other.mjs");
+    try {
+      await answers();
+      assert.match(await order("stop"), new RegExp(`^Short: port ${port} is taken by something else: process \\d+, node(\\.exe)?\\. It stays\\n$`));
+    } finally { other.it.kill(); await other.ended; }
+  });
+
   test("a script that started the server on the side outlives the stop it asks for", { timeout: 30_000 }, async (t) => {
     const { p, port } = await served(t, "Script");
     p.write("try.mjs", `import { spawn, spawnSync } from "node:child_process";

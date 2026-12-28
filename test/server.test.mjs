@@ -53,7 +53,7 @@ describe("the dev server", { concurrency: true }, () => {
   });
 
   test("without a terminal a start comes back once the server answers, and the server ends with the session that started it", { timeout: 40_000 }, async (t) => {
-    const { p, port, order } = await served(t, "Aside");
+    const { p, port, order, down } = await served(t, "Aside");
     const session = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
     t.after(() => session.kill());
     Object.assign(p.env, { CLAUDECODE: "1", CLAUDE_PID: String(session.pid) });
@@ -65,8 +65,7 @@ describe("the dev server", { concurrency: true }, () => {
       assert.match(await order(word === "start" ? "stop" : "status"), /^Aside: (stopped|running)/, word);
     }
     session.kill();
-    for (let i = 0; i < 100 && await get(port) !== null; i += 1) await new Promise((next) => setTimeout(next, 100));
-    assert.match(await order("status"), /^Aside: not running\. Last in its log: ended with the session that started it, /);
+    assert.match(await down(), /^Aside: not running\. Last in its log: ended with the session that started it, /);
     p.write("web.mjs", 'throw new Error("no such setting");\n');
     const { code, out } = await p.engine("server", "start");
     assert.equal(code, 1);
@@ -182,6 +181,47 @@ describe("the dev server", { concurrency: true }, () => {
     const { code, out } = await p.engine("server", "status");
     assert.equal(code, 1);
     assert.match(out, new RegExp(`^Silent: running at [^\n]*\nNo answer on port ${port} within 5 seconds, `));
+  });
+
+  test("a project can name the address that says its server is alive, where asking for a page is heavy", { timeout: 40_000 }, async (t) => {
+    const { p, port, start, up } = await served(t, "Heavy");
+    p.write("web.mjs", `import { createServer } from "node:http";\ncreateServer((q, r) => { if (q.url === "/status") r.end("fine"); }).listen(${port}, "localhost");\n`);
+    p.registry((index) => { index.server.healthPath = "/status"; });
+    start();
+    await up();
+    const { code, out } = await p.engine("server", "status");
+    assert.equal(code, 0, out);
+    assert.match(out, /^Heavy: running at [^\n]*\n$/);
+  });
+
+  test("a script of the project runs before each end of its server, and never holds it up for long", { timeout: 40_000 }, async (t) => {
+    const { p, port, order, down } = await served(t, "Finishes");
+    const session = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    t.after(() => session.kill());
+    Object.assign(p.env, { CLAUDECODE: "1", CLAUDE_PID: String(session.pid) });
+    // It says whether the server was still there.
+    p.write("finish.mjs", `import { appendFileSync } from "node:fs";\nappendFileSync("ends.txt", await fetch("http://localhost:${port}/last").then(() => "up\\n", () => "down\\n"));\nconsole.log("the last word");\n`);
+    p.write("hang.mjs", "setTimeout(() => {}, 60_000);\n");
+    p.registry((index) => { index.server.beforeStop = "finish.mjs"; });
+    const ends = () => (p.has("ends.txt") ? p.read("ends.txt") : "");
+    await order("start");
+    assert.match(await order("restart"), /^Finishes: running at /);
+    assert.equal(ends(), "up\n");
+    assert.match(await order("log"), /\nthe last word\n(asked\n)?\[server\] stopped by Claude, /);
+    await order("stop");
+    assert.equal(ends(), "up\nup\n");
+    await order("start");
+    session.kill();
+    await down();
+    assert.equal(ends(), "up\nup\nup\n");
+    p.env.CLAUDE_PID = "";
+    p.registry((index) => { index.server.beforeStop = "hang.mjs"; });
+    await order("start");
+    const began = Date.now();
+    assert.match(await order("stop"), /^Finishes: stopped /);
+    assert.ok(Date.now() - began < 9000, `it took ${Date.now() - began} ms`);
+    assert.equal(await get(port), null);
+    assert.match(await order("log"), /\[server\] hang\.mjs: [^\n]*ETIMEDOUT\n/);
   });
 
   test("after its port changed in the registry, a server that still runs on the old one is found and stopped", { timeout: 30_000 }, async (t) => {

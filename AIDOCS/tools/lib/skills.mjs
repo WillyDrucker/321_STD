@@ -34,7 +34,7 @@ export function cmdSkills(index) {
   const own = folders.filter((name) => !shared.includes(name)).flatMap(described);
   console.log("**Shared, the same in every project**\n");
   for (const line of shared.filter((name) => name !== "321").flatMap(described)) console.log(line);
-  console.log("- `/321-Compact`: Compact this session now, and keep what the work still needs. It comes with the plugin.");
+  console.log("- `/321-Compact`: Compact this session, with a brief on what to keep that you see first. It comes with the plugin.");
   console.log("\n**This project's own**\n");
   for (const line of own.length > 0 ? own : [`None yet. One is a folder in \`${SKILLS}\` with a \`SKILL.md\` in it.`]) console.log(line);
 }

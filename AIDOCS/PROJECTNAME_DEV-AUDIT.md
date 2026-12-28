@@ -17,7 +17,7 @@ What always has to be true, each as a command. An audit runs the ones in the pus
 
 ## Settled exceptions
 
-What stays as it is, with the reason, so no audit raises it again. A bullet with a file or folder in backticks and a name from `scan`, such as long file, keeps it off that list. Each name gets a bullet of its own.
+What stays as it is, with the reason, so no audit raises it again. A bullet with files or folders in backticks and names from `scan`, such as long file, keeps them off those lists. One bullet can hold several of both.
 
 (none yet)
 

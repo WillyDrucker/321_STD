@@ -72,15 +72,30 @@ function namedIn(line, here, known) {
   ];
 }
 
-// What a doc names or links to that no listed file, folder or ignored path carries.
+// The scripts a command in a doc runs, by path or by the name a package gives them. They count wherever they stand,
+// since a command is only there to be run.
+const RUNS = /(?:^|[\s`;&|(])(?:node|bun|tsx|python3?|py|bash|sh|pwsh)\s+(?:-\S+\s+)*(?:\.[\\/]+)?([\w@-][\w.@-]*(?:[\\/]+[\w.@-]+)+\.\w+)(?=[\s`"';&|)]|$)/g;
+const PACKAGE_RUNS = /\b(?:npm|pnpm|yarn|bun) run ([\w:.-]+)/g;
+
+function scriptNames(files) {
+  const scripts = ({ text }) => { try { return Object.keys(JSON.parse(text).scripts ?? {}); } catch { return []; } };
+  return new Set(files.filter(({ rel }) => /(^|\/)package\.json$/.test(rel)).flatMap(scripts));
+}
+
+// What a doc names, links to or runs that no listed file, folder or ignored path carries.
 function deadLinks(files, listed) {
   const known = new Set(listed);
   for (const rel of listed) for (let d = rel; d.includes("/");) { d = d.slice(0, d.lastIndexOf("/")); known.add(d); }
-  const misses = [];
+  const [names, misses] = [scriptNames(files), []];
   for (const f of files.filter((x) => isDoc(x.rel) && !HISTORY.test(x.rel))) {
     const here = f.rel.slice(0, f.rel.lastIndexOf("/") + 1);
-    outsideCode(f.lines).forEach((line, i) => {
-      for (const places of namedIn(line, here, known)) if (!places.some((path) => known.has(path))) misses.push({ rel: f.rel, text: `line ${i + 1}: ${places[0]}`, places });
+    const prose = outsideCode(f.lines);
+    f.lines.forEach((line, i) => {
+      const miss = (what, places) => misses.push({ rel: f.rel, text: `line ${i + 1}: ${what}`, places });
+      for (const places of namedIn(prose[i], here, known)) if (!places.some((path) => known.has(path))) miss(places[0], places);
+      // A command can start in any folder, so a script further down counts as well.
+      for (const path of [...line.matchAll(RUNS)].map(([, run]) => run.replace(/[\\/]+/g, "/"))) if (!listed.some((rel) => `/${rel}`.endsWith(`/${path}`))) miss(path, [path, here + path]);
+      for (const [run, name] of line.matchAll(PACKAGE_RUNS)) if (names.size > 0 && !names.has(name)) miss(run, []);
     });
   }
   // An ignored file is a runtime one, there or not, so a probe of each place settles it.
@@ -135,7 +150,7 @@ const noPurpose = (files) => files.filter((f) => isDoc(f.rel) && !KNOWN_FORM.tes
 export const TO_SETTLE = {
   "long file": [`${LONG_FILE} lines or more`, longFiles],
   "long comment": [`more than ${LONG_COMMENT} lines of text, by file`, longComments],
-  "dead link": ["a document names a file that isn't there", deadLinks],
+  "dead link": ["a document names a file or runs a script that isn't there", deadLinks],
   "damaged text": ["characters that got lost in a conversion", damagedText],
   "identical file": ["two files with the same text", identicalFiles],
   "vague name": ["utils, helpers, misc or common says nothing", vagueNames],

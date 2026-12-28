@@ -2,12 +2,13 @@
 
 import { cmdContext } from "./context.mjs";
 import { cmdDoctor } from "./doctor.mjs";
+import { cmdHold } from "./hold.mjs";
 import { cmdMark } from "./mark.mjs";
 import { cmdScan } from "./scan.mjs";
 import { cmdServer, ORDERS } from "./server.mjs";
 import { cmdSkills } from "./skills.mjs";
 
-// `run` gets the project's registry, and one of `words` if the command has any.
+// `run` gets the project's registry, and one of `words` if the command has any, or a name where it's `named`.
 export const COMMANDS = {
   context: {
     run: cmdContext,
@@ -25,6 +26,12 @@ export const COMMANDS = {
     run: cmdScan,
     about: "List what a script can find for an audit: long files and comments, doc links that lead nowhere, damaged text, identical files and names that say nothing, then what's only worth a look. What the audit file has settled stays off. It never judges, so nothing it finds fails it.",
   },
+  hold: {
+    run: cmdHold,
+    named: true,
+    words: ["end"],
+    about: "Keep the project as it is now under a name, such as a section of an audit, with nothing staged or committed. What changed since the last one goes in a patch in TEMP/DEV-AUDIT. Without a name it lists them, and `end` takes them away, once a commit has all that was there at the start.",
+  },
   server: {
     run: cmdServer,
     words: ORDERS,
@@ -38,5 +45,5 @@ export const COMMANDS = {
 
 export function printHelp() {
   console.log("node AIDOCS/tools/engine.mjs <command>\n");
-  for (const [name, { words = [], about }] of Object.entries(COMMANDS)) console.log(`  ${[name, words.join("|")].join(" ").trim()}\n      ${about}`);
+  for (const [name, { words = [], named, about }] of Object.entries(COMMANDS)) console.log(`  ${[name, [...(named ? ["<name>"] : []), ...words].join("|")].join(" ").trim()}\n      ${about}`);
 }

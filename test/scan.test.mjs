@@ -95,6 +95,14 @@ test("a settled exception keeps a file, a folder or a glob off the list of the m
   assert.deepEqual((await scan(p))["vague name"], { count: 1, settled: 1, rows: ["lib/helpers/"] });
 });
 
+test("one settled exception takes several files and several measures, over more than one line", async () => {
+  const p = await project("Several");
+  for (const name of ["a", "b", "c", "d"]) p.write(`src/${name}.ts`, `${lines(301, `const ${name}`)} // ${DASH}\n`);
+  p.write("DEV-AUDIT", p.read("DEV-AUDIT").replace("\n(none yet)\n\n## Open", "\n- `src/a.ts`, `src/b.ts`\n  and `src/c.ts`, long file, em dash: one fixture each.\n\nNo tool names `src/d.ts`, a long file.\n\n## Open"));
+  const found = await scan(p);
+  for (const [name, row] of [["long file", "src/d.ts  301 lines"], ["em dash", "src/d.ts  1"]]) assert.deepEqual([found[name].rows, found[name].settled], [[row], 3], name);
+});
+
 test("without a repository, what's settled or made by a tool still stays off the list", async () => {
   const p = await project("Loose", { existing: { "ours.txt": "ours\n" } });
   assert.ok(!p.has(".git"));
@@ -127,6 +135,16 @@ test("a doc may name an ignored file, one from its own folder, or one that's his
   assert.deepEqual((await scan(p))["dead link"].rows, []);
   p.remove("docs/nothing.md");
   assert.deepEqual((await scan(p))["dead link"].rows, ["docs/ops.md  line 5: docs/nothing.md"]);
+});
+
+test("a command in a doc that runs a script that's gone is a dead link too", async () => {
+  const p = await project("Commands");
+  p.write(".gitignore", `${p.read(".gitignore")}\ndist/\n`);
+  for (const rel of ["scripts/build.mjs", "site/scripts/inner.mjs"]) p.write(rel, `export const at = "${rel}";\n`);
+  p.write("package.json", '{ "scripts": { "check": "node scripts/build.mjs" } }\n');
+  p.write("site/package.json", '{ "scripts": { "dev": "node scripts/inner.mjs" } }\n');
+  p.write("docs/ship.md", doc("Run `node scripts/build.mjs --all`, then `python OLD/tools/two.py now` and `npm run gone:too`.\n\n~~~sh\nnode scripts/build.mjs\npython -u OLD/tools/run.py --all\ncd site && node scripts/inner.mjs && npm run dev\npnpm run check\nnpm run gone\nnode dist/index.js <name> && node C:/elsewhere/x.mjs\nbash scripts\\\\ship.sh\n~~~"));
+  assert.deepEqual((await scan(p))["dead link"].rows, ["line 5: OLD/tools/two.py", "line 5: npm run gone:too", "line 9: OLD/tools/run.py", "line 12: npm run gone", "line 14: scripts/ship.sh"].map((row) => `docs/ship.md  ${row}`));
 });
 
 test("a link in a doc goes from the doc's own folder, and one out of the project is passed over", async () => {
