@@ -2,6 +2,12 @@
 
 **Purpose:** What each version brought, the newest on top, for whoever wants to know what an update changes. The details are in git. `CHANGELOG.md` in this repository is the blank one every project gets.
 
+## 1.3.1
+
+- **A session that rests for an hour compacts by itself again.** Claude writes the summary while the session rests, and puts it in place when you're back. It only does that if nothing more is asked of it then, and the plugin added its brief there too. So the summary was thrown away, and the whole conversation went out again at full price. The brief goes along when the summary is written now.
+
+It's in the plugin, so type `/reload-plugins` once in a session that's open already.
+
 ## 1.3.0
 
 - **`/321-Compact` shows you the brief first.** It puts Claude's own `/compact` in the prompt box, with a brief on what to keep. Add a line if you like, and press Enter. That works while Claude is busy, too. Before, the session was compacted at once, and VS Code showed nothing while it ran.

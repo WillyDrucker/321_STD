@@ -26,8 +26,22 @@ export const register: Register = (on) => {
     return { text: isFilled ? 'Press Enter to compact with this brief. Add a line first if something else has to stay.' : 'Type /compact here. The brief on what to keep goes along by itself.' }
   })
 
+  // While a session rests, Claude writes a summary ahead of time and puts it in place when the person is back. It only
+  // takes that one if nothing is asked of it by then. So the brief goes along when it's written, and the next
+  // compaction stays untouched until a turn is over. After a start too, since one can be there from before.
+  let isWrittenAhead = true
+
   // A subagent's own compaction is left alone, and a brief from the box stays the way the person left it.
-  on('session.compact', (_$, e, next) =>
-    e.agentId || e.instructions?.startsWith(OPENING) ? next(e) : next({ ...e, instructions: [BRIEF, e.instructions].filter(Boolean).join('\n\n') }),
-  )
+  on('session.compact', async (_$, e, next) => {
+    const isAhead = e.trigger === 'precompute'
+    if (e.agentId || e.instructions?.startsWith(OPENING) || (isWrittenAhead && !isAhead && !e.instructions)) return next(e)
+    const done = await next({ ...e, instructions: [BRIEF, e.instructions].filter(Boolean).join('\n\n') })
+    if (isAhead) isWrittenAhead = !done.skip
+    return done
+  })
+
+  on('turn.complete', (_$, e, next) => {
+    if (!e.agentId) isWrittenAhead = false
+    return next(e)
+  })
 }

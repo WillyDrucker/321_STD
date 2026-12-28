@@ -52,7 +52,7 @@ function end([first, ...more]) {
   console.log(`hold: ${more.length + 1} ${plural(more.length + 1, "state is", "states are")} gone. Their patches stay in ${PATCHES}`);
 }
 
-export function cmdHold(index, name) {
+export function cmdHold(_index, name) {
   if (!isRepository(ROOT)) { console.log("hold: this project has no repository, so copy the files you change, but for those with keys in them"); process.exitCode = 1; return; }
   if (name && name !== "end") { hold(name); return; }
   const all = states();
