@@ -19,7 +19,7 @@ Open Claude in the project's folder and paste:
 Install from 321done.ai/std as MY_PROJECT
 ```
 
-Leave out `as MY_PROJECT` to use the folder's name. With the plugin below, `/321-Install` or `/321-Install MY_PROJECT` does the same.
+Leave out `as MY_PROJECT` to use the folder's name.
 
 It works in a new project and in one you already have, where your own files stay as they are, with two exceptions. The `.gitignore` gets the lines it lacks, so scratch files and secrets stay off git. And three places are 321_STD's own: `AIDOCS/tools`, `.claude/rules/321_STD` and the folders of its skills, such as `321-Update`. What you had there goes to `TEMP`, and `--dry-run` names it beforehand.
 
@@ -87,10 +87,9 @@ All your projects are on one list, so no two of them take the same port. `server
 | `/321-Update` | Brings the notes up to date, so a new session can take over. `-FULL` checks every section. |
 | `/321-AutoPush` | Updates the notes, runs the checks, commits, pushes and follows the project's release steps. `-FULL` checks every section of the notes first. |
 | `/321-DevAudit` | Makes the code and the docs lean, consistent and clearly named, on the framework's own standards, while everything keeps working. Alone it takes what changed since the last audit. `-AUTO` goes over the whole project. `-FULL` overhauls it file by file, new major versions of its packages and leftovers included. |
-| `/321-Compact` | Puts Claude's own `/compact` in the prompt box, with a brief on what to keep. Add a line if you like, and press Enter. Needs the plugin below. |
+| `/321-Compact` | Writes down what the session has to keep, and puts it on your clipboard. Type `/compact` and a space, paste it, and press Enter. |
 | `/321-StartWatcher` | Talks with you on a code page you host, while you're away from the PC. `/321-StopWatcher` ends it, and with `-FULL` takes the project off the page. |
 | `/321-UpdateSync` | Brings the project's copy of 321_STD up to date. |
-| `/321-Install` | Puts 321_STD on a project, new or old. Needs the plugin below. |
 
 `/321` lists the ones the project has, your own too. You can also ask in plain words. There are only two switches. `-FULL` does the whole job, and only the audit has `-AUTO`, for the thorough one in between.
 
@@ -111,14 +110,6 @@ The shared skills, rules and scripts are the same in every project, and an updat
 | A longer document | `WDDOCS/` |
 
 If a shared file did get changed in your project, `doctor` says so. The next update names it and keeps the old text in `TEMP/BEFORE-UPDATE`, so nothing you wrote is lost.
-
-## The plugin
-
-It's there in every folder, with or without 321_STD. It adds `/321-Install` and `/321-Compact`, and it gives every compaction the same brief on what to keep, the automatic ones too: what comes next, what waits on you, what isn't decided yet and what's easy to break. A new chat gets its project's name, so every list says where it belongs, on your phone too. Type this in Claude Code:
-
-```
-/plugin install 321_STD --marketplace WillyDrucker/321_STD
-```
 
 ## Staying up to date
 

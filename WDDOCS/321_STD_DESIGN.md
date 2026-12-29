@@ -10,7 +10,7 @@ A person builds with an AI. The AI is quick, thorough and forgets everything whe
 
 - **The AI is in charge.** A skill names the goal and the tools, and how to get there is the AI's decision. So a skill has steps and no list of limits.
 - **Light beats complete.** Every line a session reads costs something in every session. So a rule has a purpose and a few bullets, and each note has a length.
-- **Standards first.** Rules, skills and plugins are Claude Code's own formats, and Node and git do what they can do. Our own code starts where those end.
+- **Standards first.** Rules and skills are Claude Code's own formats, and Node and git do what they can do. Our own code starts where those end.
 - **Shared and own are apart.** What's shared is the same in every project, and an update replaces it. What a project adds sits next to it, and no update touches that.
 - **The newest version does the work.** An install and an update run from outside the project, so an old copy never has to update itself.
 - **Nothing runs on the side.** No hook records a session while it works. An update reads the conversation Claude Code keeps anyway.
@@ -50,6 +50,7 @@ Measured in December 2026, on real projects and in fresh sessions.
 - **Lists fill by themselves.** A skill that turned every wish into a rule had 28 of them within months, and a backlog took in everything anybody thought of. So a rule needs a reason, and an entry in the backlog needs the user's yes.
 - **A setting in a skill outlasts the skill.** Four skills asked for an effort of their own, and turned down everything that came after them in a session set higher. So no skill sets an effort or a model.
 - **Green checks prove little.** One project passed its audit with 104 known holes in its packages. In its next one, a new framework version had dropped the space between two words here and there, and a guarded page answered at a second address. Types, build, tests and reviews had passed both. So an audit starts with the packages, compares what people see before and after, and tries to get past what's guarded.
+- **A plugin between the user and Claude Code hides whose fault it is.** One did the compacting, told every compaction what to keep and named new chats. For four days its brief made Claude Code throw away the summaries it writes for chats that rest. After that was put right, one still stayed away now and then, and nobody could say from the outside whether it was the plugin. It's gone, and `/321-Compact` is a skill that only writes text.
 - **A review finds more than anybody needs.** In two rounds here, a second AI named 124 points, and most were true. Acting on them made the scripts a seventh longer, with guards for cases no project ever had. So a finding counts when a project can run into it, or when missing it would let something private out.
 
 ## Ideas, not decided
@@ -58,6 +59,5 @@ Measured in December 2026, on real projects and in fresh sessions.
 - **Keys kept from the AI.** A project's `.claude/settings.json` can keep Claude from opening `.env` and the like. An install could bring that to every project, and an update would have to merge it with what the project has there.
 - **"Log" in place of "LIFO"** in the notes, since that says what it is. Every project's notes would change with the scripts, so only with a bigger version.
 - **A shorter install line,** through a package on npm. It would have to be published with every version.
-- **The plugin in the official list,** which asks for a name in small letters with hyphens.
 - **A way to bring back the notes** in a fresh clone of a public project. They're only on the machine they were written on.
 - **Recording a session through a hook,** if one ever costs nothing while you work. Until then nothing runs on the side.

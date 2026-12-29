@@ -10,7 +10,7 @@ import { COMMANDS } from "../AIDOCS/tools/lib/commands.mjs";
 import { done, project, REAL, real, SKILLS } from "./lib/project.mjs";
 
 const p = await project("CommandsProj");
-const NAMES = ["321", "321-AutoPush", "321-DevAudit", "321-StartWatcher", "321-StopWatcher", "321-Update", "321-UpdateSync"];
+const NAMES = ["321", "321-AutoPush", "321-Compact", "321-DevAudit", "321-StartWatcher", "321-StopWatcher", "321-Update", "321-UpdateSync"];
 const shared = NAMES.map((name) => ({ name, text: real(`${SKILLS}/${name}/SKILL.md`) }));
 
 test("an unknown command exits 2 and lists the commands, and help names every one", async () => {
@@ -36,9 +36,8 @@ test("anything more behind a command stops it", async () => {
 test("the index lists the shared skills, then the project's own, as soon as their folders are there", async () => {
   const list = async () => (await p.engine("skills")).out;
   const before = await list();
-  assert.deepEqual([...before.matchAll(/^- `\/([\w-]+)`/gm)].map((m) => m[1]), [...NAMES.slice(1), "321-Compact"], "all but itself");
+  assert.deepEqual([...before.matchAll(/^- `\/([\w-]+)`/gm)].map((m) => m[1]), NAMES.slice(1), "all but itself");
   for (const { name, text } of shared.slice(1)) assert.ok(before.includes(`: ${text.match(/^description: (.*)$/m)[1]}\n`), `${name}: its line is whole`);
-  assert.ok(before.includes(`- \`/321-Compact\`: ${real("plugin/hooks/compact.ts").match(/description: '([^']+)'/)[1]} `), "the plugin's own words");
   assert.match(before, /\n\*\*This project's own\*\*\n\nNone yet\. One is a folder in/);
   p.write(`${SKILLS}/known/SKILL.md`, "---\nuser-invocable: false\ndescription: What Claude should know.\n---\n");
   assert.match(await list(), /own\*\*\n\nNone yet\./, "one that nobody types isn't listed");
@@ -73,20 +72,14 @@ test("a shared skill has its folder's name, says what it's for, and takes no swi
     assert.ok(text.includes(`\n# /${name}\n\n**Purpose:** `), `${name}: the heading`);
     const hint = front.match(/^argument-hint:(.*)$/m)?.[1];
     assert.ok([undefined, ' "[-FULL]"', ' "[-AUTO | -FULL]"'].includes(hint), `${name}: ${hint}`);
-    for (const [, other] of text.matchAll(/\/(321-[A-Za-z]+)/g)) assert.ok(other === "321-Compact" || NAMES.includes(other), `${name} names /${other}`);
+    for (const [, other] of text.matchAll(/\/(321-[A-Za-z]+)/g)) assert.ok(NAMES.includes(other), `${name} names /${other}`);
   }
 });
 
 test("no skill sets an effort or a model", () => {
   // Either one beats what the user picked, for the rest of the turn and for every skill it starts.
-  const install = { name: "321-Install", text: real("plugin/skills/321-Install/SKILL.md") };
-  const set = [...shared, install].filter(({ text }) => /^(effort|model):/m.test(text.match(/^---\n([\s\S]*?)\n---\n/)[1]));
+  const set = shared.filter(({ text }) => /^(effort|model):/m.test(text.match(/^---\n([\s\S]*?)\n---\n/)[1]));
   assert.deepEqual(set.map(({ name }) => name), []);
-});
-
-test("the plugin's install skill answers to its plain name", () => {
-  // Without the field, Claude Code only knows it as /321_STD:321-Install.
-  assert.match(real("plugin/skills/321-Install/SKILL.md"), /^---\nname: 321-Install\n[\s\S]*\n# \/321-Install\n\n\*\*Purpose:\*\* /);
 });
 
 test("the shared texts name only commands and files that are there", () => {
@@ -106,7 +99,7 @@ test("the shared texts name only commands and files that are there", () => {
 test("the line that installs and updates is the same everywhere, with options it has", async () => {
   const line = "npx --yes --allow-git=root github:WillyDrucker/321_STD";
   const help = await done(p.setup("--help"));
-  for (const rel of ["README.md", "setup.mjs", "plugin/skills/321-Install/SKILL.md", "AIDOCS/tools/lib/integrity.mjs", `${SKILLS}/321-UpdateSync/SKILL.md`]) {
+  for (const rel of ["README.md", "setup.mjs", "AIDOCS/tools/lib/integrity.mjs", `${SKILLS}/321-UpdateSync/SKILL.md`]) {
     const found = [...real(rel).matchAll(/(npx [^\n`"]*321_STD)([^\n`"]*)/g)];
     assert.ok(found.length > 0 && found.every(([, one]) => one === line), rel);
     for (const [option] of found.flatMap(([, , rest]) => rest.match(/--[a-z-]+/g) ?? [])) assert.match(help, new RegExp(`^  ${option}`, "m"), rel);
