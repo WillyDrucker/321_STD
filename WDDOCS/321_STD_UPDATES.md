@@ -2,6 +2,10 @@
 
 **Purpose:** What each version brought, the newest on top, for whoever wants to know what an update changes. The details are in git. `CHANGELOG.md` in this repository is the blank one every project gets.
 
+## 1.6.0
+
+- **A rule keeps a compaction's summary short.** Claude Code asks for everything the user ever wrote, and for files and findings that are in the notes already, so in a long session the summary grows each time. `COMPACTION.md` tells it to leave out what a file holds and to stay under 3,000 words. One summary of 22,400 words came down to 2,900, with what mattered still in it. It's one more file in `.claude/rules/321_STD`, and Claude Code loads it by itself.
+
 ## 1.5.1
 
 - **`/321-Compact` puts a word that starts with @ in backticks.** In VS Code a bare `@browser` is an order. Pasted along with `/compact`, it connected Claude to Chrome, though nobody had asked for that.
