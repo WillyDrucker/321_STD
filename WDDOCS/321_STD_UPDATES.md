@@ -2,6 +2,10 @@
 
 **Purpose:** What each version brought, the newest on top, for whoever wants to know what an update changes. The details are in git. `CHANGELOG.md` in this repository is the blank one every project gets.
 
+## 1.5.1
+
+- **`/321-Compact` puts a word that starts with @ in backticks.** In VS Code a bare `@browser` is an order. Pasted along with `/compact`, it connected Claude to Chrome, though nobody had asked for that.
+
 ## 1.5.0
 
 - **The plugin is gone, and `/321-Compact` is a skill again.** It writes down what the session has to keep, shows it in one block and puts it on your clipboard. You type `/compact` and a space, paste it, and press Enter. So Claude Code compacts the way it always does, with nothing of ours in between. The skill comes with every project, and there's nothing to install for it.

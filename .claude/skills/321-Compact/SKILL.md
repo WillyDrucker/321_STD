@@ -19,4 +19,4 @@ description: Write down what this session has to keep, for the user to paste aft
 3. Show it in one code block that starts with `From this session, keep:`, so it copies with one click. Put the same text on the clipboard, from a file in `TEMP`: `Get-Content -Raw -Encoding utf8 <file> | Set-Clipboard` in PowerShell, `pbcopy < <file>` on a Mac.
 4. One sentence goes above the block: type `/compact` and a space, then paste. Nothing goes below it.
 
-The user runs the command, never you. Keep `/compact` out of the block, since a pasted line that starts with it isn't taken as a command.
+The user runs the command, never you. Keep `/compact` out of the block, since a pasted line that starts with it isn't taken as a command. Put a word that starts with @ in backticks there, since a bare `@browser` makes VS Code connect Chrome.
