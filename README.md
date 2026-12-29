@@ -114,7 +114,7 @@ If a shared file did get changed in your project, `doctor` says so. The next upd
 
 ## The plugin
 
-It's there in every folder, with or without 321_STD. It adds `/321-Install` and `/321-Compact`, and it gives every compaction the same brief on what to keep, the automatic ones too: what comes next, what waits on you, what isn't decided yet and what's easy to break. Type this in Claude Code:
+It's there in every folder, with or without 321_STD. It adds `/321-Install` and `/321-Compact`, and it gives every compaction the same brief on what to keep, the automatic ones too: what comes next, what waits on you, what isn't decided yet and what's easy to break. A new chat gets its project's name, so every list says where it belongs, on your phone too. Type this in Claude Code:
 
 ```
 /plugin install 321_STD --marketplace WillyDrucker/321_STD

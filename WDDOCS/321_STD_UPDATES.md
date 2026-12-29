@@ -2,6 +2,14 @@
 
 **Purpose:** What each version brought, the newest on top, for whoever wants to know what an update changes. The details are in git. `CHANGELOG.md` in this repository is the blank one every project gets.
 
+## 1.4.0
+
+- **A new chat carries its project's name.** Until now it showed up as the PC's name with two odd words, on the phone too. The plugin names it after the project, and the first message completes that, such as `my-project: Where do we stand?`. A first message that is a name, such as `my-project Session A`, becomes the name. A chat that has one keeps it.
+
+It's in the plugin, so a chat that's open already stays as it is.
+
+- **The rule on permissions says where keys and private data go:** into `AIDOCS/ENV` or the framework's own `.env`, which git leaves out. It only said where they don't belong.
+
 ## 1.3.1
 
 - **A session that rests for an hour compacts by itself again.** Claude writes the summary while the session rests, and puts it in place when you're back. It only does that if nothing more is asked of it then, and the plugin added its brief there too. So the summary was thrown away, and the whole conversation went out again at full price. The brief goes along when the summary is written now.
