@@ -23,10 +23,10 @@ Leave out `as MY_PROJECT` to use the folder's name.
 
 It works in a new project and in one you already have, where your own files stay as they are, with two exceptions. The `.gitignore` gets the lines it lacks, so scratch files and secrets stay off git. And three places are 321_STD's own: `AIDOCS/tools`, `.claude/rules/321_STD` and the folders of its skills, such as `321-Update`. What you had there goes to `TEMP`, and `--dry-run` names it beforehand.
 
-Without an assistant, run this in the project's folder. It's the same on Windows, macOS and Linux, and needs Node 22 or newer:
+Without an assistant, run this in the project's folder. It's the same on Windows, macOS and Linux, and needs git and Node 22 or newer:
 
 ```
-npx --yes --allow-git=root github:WillyDrucker/321_STD
+npx --yes --allow-git=root git+https://321done.ai/std
 ```
 
 If PowerShell says that running scripts is disabled, type `npx.cmd` instead of `npx`. Then ask your assistant to follow `AIDOCS/MY_PROJECT_SETUP.md`, which fills in the notes. Put `--help` behind the line to see its options: another name, going without the shared rules, or a dry run.

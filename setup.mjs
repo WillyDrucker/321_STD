@@ -17,7 +17,7 @@ import { fileStamp } from "./AIDOCS/tools/lib/text.mjs";
 import { buildGitignore, readIgnore, renewedIgnore } from "./setup/gitignore.mjs";
 import { setPrivacy, whoSees } from "./setup/privacy.mjs";
 
-const USAGE = `npx --yes --allow-git=root github:WillyDrucker/321_STD [folder] [options]
+const USAGE = `npx --yes --allow-git=root git+https://321done.ai/std [folder] [options]
 
 Puts 321_STD into a project's folder, the current one if none is named. A project that has it is
 brought up to date.

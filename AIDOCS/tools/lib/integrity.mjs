@@ -9,7 +9,7 @@ import { checkShape } from "./notes.mjs";
 import { fromRoot, GATE, isFile, notePath, REGISTRY, ROOT, RULES, SKILLS } from "./paths.mjs";
 import { changedHere } from "./shared.mjs";
 
-const INSTALL = "npx --yes --allow-git=root github:WillyDrucker/321_STD";
+const INSTALL = "npx --yes --allow-git=root git+https://321done.ai/std";
 
 // Errors fail the run (the structure is wrong), warnings don't (the project works all the same).
 export const runIntegrityChecks = (index) => ({

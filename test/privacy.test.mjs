@@ -158,7 +158,7 @@ test("a change of setting that broke off is finished by running it again", async
       assert.equal((await p.setup(`--${set}`)).code, 20);
       chmodSync(p.at(readOnly), 0o644);
     }
-    assert.match((await p.engine("doctor")).out, new RegExp(`321_STD --${set}\``), "doctor knows which way it was going");
+    assert.match((await p.engine("doctor")).out, new RegExp(`321done.ai/std --${set}\``), "doctor knows which way it was going");
     assert.match(await done(p.setup(`--${set}`)), new RegExp(` is ${set} now\\. [\\s\\S]*everything is in order`));
     assert.equal(p.git("ls-files", "AIDOCS/*.md"), "", "git has no note, and takes one again only when it's added");
   }
@@ -197,10 +197,10 @@ test("doctor stops a public project without the gate, and only warns a private o
   p.registry((index) => { index.privacy = "public"; });
   const open = await p.engine("doctor");
   assert.equal(open.code, 20);
-  assert.match(open.out, /error: \[Privacy gate\] the project is public, .*321_STD --public`/);
+  assert.match(open.out, /error: \[Privacy gate\] the project is public, .*321done\.ai\/std --public`/);
   await done(p.setup("--public"));
   p.registry((index) => { index.privacy = "private"; });
-  assert.match(await done(p.engine("doctor")), /warning: \[Privacy drift\] the project is private, .*321_STD --private`/);
+  assert.match(await done(p.engine("doctor")), /warning: \[Privacy drift\] the project is private, .*321done\.ai\/std --private`/);
   await done(p.setup("--private"));
   assert.equal(await done(p.engine("doctor")), IN_ORDER);
   p.remove(".gitignore");
@@ -208,12 +208,12 @@ test("doctor stops a public project without the gate, and only warns a private o
     p.registry((index) => { index.privacy = unsaid; });
     const { code, out } = await p.engine("doctor");
     assert.equal(code, 20);
-    assert.match(out, /^error: \[Privacy gate\] AIDOCS\/_index\.json has to say whether the project is public, private or local\. Run `[^`]*321_STD` with --public, --private or --local\n/);
+    assert.match(out, /^error: \[Privacy gate\] AIDOCS\/_index\.json has to say whether the project is public, private or local\. Run `[^`]*321done\.ai\/std` with --public, --private or --local\n/);
   }
   p.registry((index) => { index.privacy = "private"; });
   for (const lose of [() => {}, () => p.write(".gitignore", ""), () => p.write(".gitignore", "\n \n")]) {
     lose();
-    assert.match((await p.engine("doctor")).out, /error: \[Privacy gate\] \.gitignore is missing or empty, .*321_STD --private`/);
+    assert.match((await p.engine("doctor")).out, /error: \[Privacy gate\] \.gitignore is missing or empty, .*321done\.ai\/std --private`/);
     assert.match(await done(p.setup("--private")), /everything is in order/);
   }
 });

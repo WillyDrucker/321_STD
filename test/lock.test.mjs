@@ -51,7 +51,7 @@ test("doctor sees half a lock, and an update completes it", async () => {
     lose();
     const { code, out } = await p.engine("doctor");
     assert.equal(code, 20);
-    assert.match(out, /error: \[Privacy gate\] the project never leaves this PC, and git would push it\. .*321_STD --local`/);
+    assert.match(out, /error: \[Privacy gate\] the project never leaves this PC, and git would push it\. .*321done\.ai\/std --local`/);
     assert.match(await done(p.setup()), /\n {2}git: the lock on every push to the internet\ndoctor: everything is in order\.\n$/);
     assert.deepEqual(isLocked(p), [true, true]);
   }

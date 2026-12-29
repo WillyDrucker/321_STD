@@ -97,10 +97,10 @@ test("the shared texts name only commands and files that are there", () => {
 });
 
 test("the line that installs and updates is the same everywhere, with options it has", async () => {
-  const line = "npx --yes --allow-git=root github:WillyDrucker/321_STD";
+  const line = "npx --yes --allow-git=root git+https://321done.ai/std";
   const help = await done(p.setup("--help"));
   for (const rel of ["README.md", "setup.mjs", "AIDOCS/tools/lib/integrity.mjs", `${SKILLS}/321-UpdateSync/SKILL.md`]) {
-    const found = [...real(rel).matchAll(/(npx [^\n`"]*321_STD)([^\n`"]*)/g)];
+    const found = [...real(rel).matchAll(/(npx [^\n`"]*321done\.ai\/std)([^\n`"]*)/g)];
     assert.ok(found.length > 0 && found.every(([, one]) => one === line), rel);
     for (const [option] of found.flatMap(([, , rest]) => rest.match(/--[a-z-]+/g) ?? [])) assert.match(help, new RegExp(`^  ${option}`, "m"), rel);
   }
