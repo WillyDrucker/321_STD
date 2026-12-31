@@ -39,7 +39,7 @@ test("mark records fresh notes and edited ones", async () => {
   assert.deepEqual(Object.keys(state), ["update"]);
   assert.deepEqual(state.update.newest, ["the-login-moved-to-the-new-server", "the-old-server-is-off"]);
   assert.ok(Date.parse(state.update.at) >= Date.parse(state.update.covered_to));
-  assert.match((await p.engine("context")).out, /^notes: last updated \d{4}-\d\d-\d\d \d\d:\d\d$/m);
+  assert.match((await p.engine("context")).out, /^notes: last updated \d{4}-\d\d-\d\d \d\d:\d\d, with what was said until \d{4}-\d\d-\d\d \d\d:\d\d$/m);
   session(["- [+] ログインの移動", "- [+] 新しいサーバー"]);
   entries([["ログインの移動", "Cookies."], ["新しいサーバー", "Faster."]]);
   await passes("headlines in another script");
@@ -78,22 +78,22 @@ test("mark refuses what a hand edit gets wrong", async () => {
   await refuses(/SESSION: the heading "Later" is one too many\. Everything belongs under ## Current State or ## LIFO/);
 });
 
-test("new text keeps to its limits, and older text is left alone", async () => {
+test("new text keeps to its limits with a tenth to spare, and older text is left alone", async () => {
   entries([[HEADLINE, "Cookies."]]);
   session([`- [+] ${HEADLINE}`]);
   await passes("what was there before");
-  session([`- ${words(61)}`, `- [+] ${HEADLINE}`]);
-  await refuses(/is 61 words long, and the limit is 60/);
-  session([`- ${words(60)}`, `- [+] ${HEADLINE}`]);
-  await passes("a bullet of 60 words");
-  session([`- [+] ${HEADLINE}`], words(501));
-  await refuses(/Current State is 501 words long, and the limit is 500/);
-  session([`- [+] ${HEADLINE}`], words(500));
-  await passes("a page of 500 words");
+  session([`- ${words(67)}`, `- [+] ${HEADLINE}`]);
+  await refuses(/is 67 words long, and the limit is 60/);
+  session([`- ${words(66)}`, `- [+] ${HEADLINE}`]);
+  await passes("a bullet of 66 words");
+  session([`- [+] ${HEADLINE}`], words(551));
+  await refuses(/Current State is 551 words long, and the limit is 500/);
+  session([`- [+] ${HEADLINE}`], words(550));
+  await passes("a page of 550 words");
   for (const limit of ["500 words at most", "60 words at most", "150 at most"]) assert.ok(p.read(".claude/skills/321-Update/SKILL.md").includes(limit), `the skill says ${limit}`);
   session(["- [+] A new headline", `- [+] ${HEADLINE}`]);
-  entries([["A new headline", words(151)], [HEADLINE, "Cookies."]]);
-  await refuses(/is 151 words long, and the limit is 150/);
+  entries([["A new headline", words(166)], [HEADLINE, "Cookies."]]);
+  await refuses(/is 166 words long, and the limit is 150/);
   entries([["A new headline", ""], [HEADLINE, "Cookies."]]);
   await refuses(/"A new headline" has a heading and no text/);
   session(["- A short new one.", `- [+] ${HEADLINE}`, `- ${words(200)}`]);
@@ -105,8 +105,8 @@ test("new text keeps to its limits, and older text is left alone", async () => {
   entries([]);
   session(["- The login."]);
   await passes("a short bullet");
-  session([`- The login ${words(60)}`, "- The login."]);
-  await refuses(/is 62 words long/);
+  session([`- The login ${words(65)}`, "- The login."]);
+  await refuses(/is 67 words long/);
 });
 
 test("a log past 40 bullets keeps its newest 20, and the rest moves into the archive with one time in both names", async () => {
@@ -152,13 +152,13 @@ test("with Windows line endings, a heading in an example is still part of its en
   p.remove("AIDOCS/MarkProj_SESSION_ARCHIVE");
 });
 
-test("MEMORY stays within 2,000 words", async () => {
-  const room = 2000 - FRESH.MEMORY.split(/\s+/).filter(Boolean).length;
+test("MEMORY stays within 2,000 words and a tenth", async () => {
+  const room = 2200 - FRESH.MEMORY.split(/\s+/).filter(Boolean).length;
   const memory = (n) => p.write("MEMORY", `${FRESH.MEMORY}\n${words(n)}\n`);
   memory(room + 1);
-  await refuses(/MEMORY is 2001 words long, and the limit is 2000/);
+  await refuses(/MEMORY is 2201 words long, and the limit is 2000/);
   memory(room);
-  await passes("2,000 words");
+  await passes("2,200 words");
 });
 
 test("BACKLOG takes only work that says when it's done, and an idea is one line", async () => {
@@ -169,8 +169,8 @@ test("BACKLOG takes only work that says when it's done, and an idea is one line"
     next(ready, `- A newsletter.${end}`);
     await refuses(/BACKLOG: "A newsletter\.[^"]*" doesn't say when it's done\. .* it belongs in IDEAS/);
   }
-  next(ready, `- ${words(59)} done when`);
-  await refuses(/BACKLOG: .* is 61 words long, and the limit is 60/);
+  next(ready, `- ${words(65)} done when`);
+  await refuses(/BACKLOG: .* is 67 words long, and the limit is 60/);
   next(ready, "  - a step of it");
   await refuses(/BACKLOG: " - a step of it" is not a bullet/);
   p.write("BACKLOG", `${backlog.trimEnd()}\n- A newsletter (monthly)\n`);
@@ -178,8 +178,8 @@ test("BACKLOG takes only work that says when it's done, and an idea is one line"
   next(ready, "", "## Later", "", "- A newsletter.");
   await refuses(/BACKLOG: the heading "Later" is one too many\. Everything belongs under ## Next/);
   next(ready);
-  p.write("IDEAS", ideas.replace("(no entries yet)", `- ${words(61)}`));
-  await refuses(/IDEAS: .* is 61 words long, and the limit is 60/);
+  p.write("IDEAS", ideas.replace("(no entries yet)", `- ${words(67)}`));
+  await refuses(/IDEAS: .* is 67 words long, and the limit is 60/);
   p.write("IDEAS", `${ideas}\n## Later\n\n- A loyalty card.\n`);
   await refuses(/IDEAS: the heading "Later" is one too many\. Everything belongs under ## Ideas/);
   p.write("IDEAS", ideas.replace("(no entries yet)", "- A loyalty card."));

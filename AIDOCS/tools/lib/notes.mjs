@@ -15,11 +15,13 @@ const NOTES = {
   IDEAS: ["Ideas"],
 };
 
-// Sessions read the notes again and again, so what's long costs its words each time.
+// Sessions read the notes again and again, so what's long costs its words each time. Nobody can count while writing, so
+// only what's more than a tenth over gets turned back.
 const PAGE_WORDS = 500;
 const BULLET_WORDS = 60;
 const ENTRY_WORDS = 150;
 const MEMORY_WORDS = 2000;
+const isTooLong = (size, limit) => size > limit * 1.1;
 
 // How many of the newest bullets an update records, each by its opening, so the next one can tell
 // which are new.
@@ -75,7 +77,7 @@ function checkHeadings(note, text) {
 // Current State is rewritten at every update, so its limit holds for all of it.
 function checkPage(session) {
   const size = wordCount(linesIn(session, "Current State").join(" "));
-  return size > PAGE_WORDS ? [`SESSION: Current State is ${size} words long, and the limit is ${PAGE_WORDS}. Rewrite it as one page, and move what it no longer needs to the log or MEMORY.`] : [];
+  return isTooLong(size, PAGE_WORDS) ? [`SESSION: Current State is ${size} words long, and the limit is ${PAGE_WORDS}. Rewrite it as one page, and move what it no longer needs to the log or MEMORY.`] : [];
 }
 
 // The bullets above the newest one the last update recorded. When none of those is left to find, the top
@@ -108,26 +110,26 @@ function checkLog(session, extended, recorded) {
   const lines = linesOf(extended);
   for (const bullet of newBullets(bullets, recorded)) {
     const size = wordCount(textOf(bullet));
-    if (size > BULLET_WORDS) issues.push(`SESSION: ${quote(textOf(bullet))} is ${size} words long, and the limit is ${BULLET_WORDS}. Shorten it, or move the detail to an EXTENDED entry.`);
+    if (isTooLong(size, BULLET_WORDS)) issues.push(`SESSION: ${quote(textOf(bullet))} is ${size} words long, and the limit is ${BULLET_WORDS}. Shorten it, or move the detail to an EXTENDED entry.`);
     const slug = entrySlug(bullet);
     const entry = slug && entryBounds(lines, slug);
     const depth = entry ? wordCount(lines.slice(entry.start + 1, entry.end).join(" ")) : 0;
     if (entry && depth === 0) issues.push(`SESSION_EXTENDED: ${quote(textOf(bullet))} has a heading and no text. Tell its story there, or take the [+] and the heading out.`);
-    if (depth > ENTRY_WORDS) issues.push(`SESSION_EXTENDED: ${quote(textOf(bullet))} is ${depth} words long, and the limit is ${ENTRY_WORDS}. Shorten it.`);
+    if (isTooLong(depth, ENTRY_WORDS)) issues.push(`SESSION_EXTENDED: ${quote(textOf(bullet))} is ${depth} words long, and the limit is ${ENTRY_WORDS}. Shorten it.`);
   }
   return issues;
 }
 
 function checkMemory(memory) {
   const size = wordCount(memory);
-  return size > MEMORY_WORDS ? [`MEMORY is ${size} words long, and the limit is ${MEMORY_WORDS}. Take out what the code or a rule already says, and give a topic that needs more room a document of its own.`] : [];
+  return isTooLong(size, MEMORY_WORDS) ? [`MEMORY is ${size} words long, and the limit is ${MEMORY_WORDS}. Take out what the code or a rule already says, and give a topic that needs more room a document of its own.`] : [];
 }
 
 // BACKLOG and IDEAS are one list each and stay short on purpose, so this holds for every entry.
 const checkList = (note, text, more = () => []) => linesIn(text, NOTES[note][0]).flatMap((line) => {
   if (!line.startsWith("- ")) return [`${note}: ${quote(line)} is not a bullet. Keep each entry on one line.`];
   const size = wordCount(textOf(line));
-  return size > BULLET_WORDS ? [`${note}: ${quote(textOf(line))} is ${size} words long, and the limit is ${BULLET_WORDS}. Shorten it, or give the detail a document of its own.`] : more(line);
+  return isTooLong(size, BULLET_WORDS) ? [`${note}: ${quote(textOf(line))} is ${size} words long, and the limit is ${BULLET_WORDS}. Shorten it, or give the detail a document of its own.`] : more(line);
 });
 // "Done when" as the start of a sentence, with a word after it.
 const SAYS_WHEN = /(?:^|[^\w\s,]\s*)Done when[^\p{L}\p{N}?]+[\p{L}\p{N}]/u;

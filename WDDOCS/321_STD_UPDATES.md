@@ -2,6 +2,15 @@
 
 **Purpose:** What each version brought, the newest on top, for whoever wants to know what an update changes. The details are in git. `CHANGELOG.md` in this repository is the blank one every project gets.
 
+## 1.8.0
+
+- **What was said since the last update goes in a file.** `context` puts it in `TEMP/SAID-SINCE.md` and no longer prints it. A session often saw only the beginning of a long output, and `mark` still counted all of it as read. `mark` takes the file away again. The first line of `context` also says how far the last update had read.
+- **The limits of the notes have a tenth to spare.** `mark` turned back one update in three, nearly always for a few words. The skill names the same limits as before.
+- **`/321-AutoPush` goes by the exit code of each check.** A pipe behind a check hides it, and that's how two failed steps passed for good ones.
+- **`server` says to leave out Claude Code's worktrees, too.** A `tsconfig.json` that changed in one took a project's dev server down.
+
+In a project whose server is set up already, add `"**/.claude/worktrees/**"` beside `"**/TEMP/**"` in its settings.
+
 ## 1.7.0
 
 - **The code page is an extra.** `/321-StartWatcher` and `/321-StopWatcher` only come to a project that asks for them, with `--with code-page`. They talk with you on a page you host yourself, so everybody without one had two skills that did nothing. A project that can use them keeps them, since the first update looks whether this PC or the project has a code page. After that the registry remembers it, and `--without code-page` takes them out.

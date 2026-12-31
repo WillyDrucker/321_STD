@@ -42,11 +42,11 @@ In .vscode/tasks.json, a task that starts it when the project opens. It belongs 
     "isBackground": true, "problemMatcher": [], "presentation": { "reveal": "always", "panel": "dedicated" },
     "runOptions": { "runOn": "folderOpen" } }
 
-In the server's own settings, if it watches the whole project as Vite and Astro do, an exception for TEMP. Without
-it every page put there reloads the site, and Windows can't move a folder there that has others in it. In Vite,
-and in Astro under vite:
+In the server's own settings, if it watches the whole project as Vite and Astro do, an exception for TEMP and for the
+worktrees of Claude Code. Without it every change there reloads the site or takes it down, and Windows can't move a
+folder there that has others in it. In Vite, and in Astro under vite:
 
-  server: { watch: { ignored: ["**/TEMP/**"] } }`;
+  server: { watch: { ignored: ["**/TEMP/**", "**/.claude/worktrees/**"] } }`;
 
 const isSetUp = (server) => typeof server?.run === "string" && portsOf(server).every(Number.isInteger);
 

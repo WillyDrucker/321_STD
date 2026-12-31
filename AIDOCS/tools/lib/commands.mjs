@@ -12,7 +12,7 @@ import { cmdSkills } from "./skills.mjs";
 export const COMMANDS = {
   context: {
     run: cmdContext,
-    about: "Where an update starts: when the notes were last updated, what was said since then that this session no longer has in front of it, which dependencies came or went, the branch and the last commits.",
+    about: "Where an update starts: when the notes were last updated, which dependencies came or went, the branch and the last commits. What was said since then that this session no longer has in front of it goes in TEMP/SAID-SINCE.md. `mark` then counts all of it as read, so a subagent never runs this.",
   },
   mark: {
     run: cmdMark,

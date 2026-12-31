@@ -11,6 +11,8 @@ export const REGISTRY = "AIDOCS/_index.json";
 export const TOOLS = "AIDOCS/tools";
 // This PC's own record, which sits beside the scripts and never travels.
 export const STATE = `${TOOLS}/state.json`;
+// Where `context` puts what was said since the last update, until `mark` clears it away.
+export const SAID = "TEMP/SAID-SINCE.md";
 
 // Claude Code loads the rules and the skills from here by itself. The shared rules have a folder of
 // their own, and a project has them by having it. A skill can't sit in a group folder, so the registry

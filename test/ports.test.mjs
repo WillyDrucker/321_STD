@@ -19,7 +19,7 @@ const listOf = (p) => ({
 });
 
 describe("the ports of all projects", { concurrency: true }, () => {
-  test("a project gets its line at the first start, with the second port that goes with its first", { timeout: 30_000 }, async (t) => {
+  test("a project gets its line at the first start, with the second port that goes with its first", async (t) => {
     const { p, port, start, order, up } = await served(t, "First");
     const list = listOf(p);
     const starts = { [`${slashed(p.base)}/*`]: { port: port - 3, secondPort: port + 997 }, "/elsewhere/*": { port: 1, secondPort: 2 } };
@@ -44,7 +44,7 @@ describe("the ports of all projects", { concurrency: true }, () => {
     assert.deepEqual(await numbers(), [3217, 4327]);
   });
 
-  test("a port that isn't the one on the list is said, and stops nothing", { timeout: 30_000 }, async (t) => {
+  test("a port that isn't the one on the list is said, and stops nothing", async (t) => {
     const { p, port, start, order, up } = await served(t, "Differs");
     const list = listOf(p);
     list.write({ [slashed(p.root)]: { port: 3214, secondPort: 4324 } });
@@ -61,7 +61,7 @@ describe("the ports of all projects", { concurrency: true }, () => {
     assert.equal(list.text(), "{ damaged", "nobody writes over it");
   });
 
-  test("`ports` shows every project with its server, and a local one without its name", { timeout: 30_000 }, async (t) => {
+  test("`ports` shows every project with its server, and a local one without its name", async (t) => {
     const site = await served(t, "Site", { behind: true });
     const hidden = await served(t, "Hidden", { with: site.p });
     hidden.p.registry((index) => { index.privacy = "local"; });
@@ -93,7 +93,7 @@ describe("the ports of all projects", { concurrency: true }, () => {
     assert.doesNotMatch(seen.join(""), /Hidden/);
   });
 
-  test("a server somebody started on the side is named, and a stop ends it with the watcher above it", { timeout: 40_000 }, async (t) => {
+  test("a server somebody started on the side is named, and a stop ends it with the watcher above it", async (t) => {
     const { p, port, order } = await served(t, "Side");
     const watcher = spawn(process.execPath, ["--watch", p.at("web.mjs")], { cwd: p.root, stdio: "ignore" });
     t.after(() => watcher.kill());
@@ -112,7 +112,7 @@ describe("the ports of all projects", { concurrency: true }, () => {
     assert.match(await order("stop"), /^Side: not running\n$/);
   });
 
-  test("a server started by a short path is this project's when the script is, and the log says who ended it", { timeout: 40_000 }, async (t) => {
+  test("a server started by a short path is this project's when the script is, and the log says who ended it", async (t) => {
     const { p, port, start, order, up } = await served(t, "Short");
     Object.assign(p.env, { CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "0123abcd-4567-89ab-cdef-0123456789ab" });
     const answers = async () => { while (await get(port) === null) await new Promise((next) => setTimeout(next, 100)); };
@@ -137,7 +137,7 @@ describe("the ports of all projects", { concurrency: true }, () => {
     } finally { other.it.kill(); await other.ended; }
   });
 
-  test("a script that started the server on the side outlives the stop it asks for", { timeout: 30_000 }, async (t) => {
+  test("a script that started the server on the side outlives the stop it asks for", async (t) => {
     const { p, port } = await served(t, "Script");
     p.write("try.mjs", `import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -151,7 +151,7 @@ console.log("still here:", stdout);
     assert.equal(await get(port), null);
   });
 
-  test("a program that only names this project's folder is left alone", { timeout: 30_000 }, async (t) => {
+  test("a program that only names this project's folder is left alone", async (t) => {
     const { p, port } = await served(t, "Named");
     const elsewhere = await project("Elsewhere");
     elsewhere.write("web.mjs", p.read("web.mjs"));

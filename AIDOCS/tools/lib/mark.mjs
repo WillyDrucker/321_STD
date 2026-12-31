@@ -2,8 +2,11 @@
 // archives the oldest of a long log, clears archives after 30 days and records the update. A broken
 // note, or text past its limit, stops it before a write.
 
+import { rmSync } from "node:fs";
+
 import { archiveOldest, clearOldArchives } from "./archive.mjs";
 import { checkLimits, checkShape, newestBullets } from "./notes.mjs";
+import { fromRoot, SAID } from "./paths.mjs";
 import { coveredTo, loadState, saveState, sessionId } from "./state.mjs";
 import { plural } from "./text.mjs";
 
@@ -35,5 +38,6 @@ export function cmdMark(index) {
       dependencies: read.dependencies ?? state.update?.dependencies,
     },
   });
+  rmSync(fromRoot(SAID), { force: true });
   console.log("mark: the update is recorded.");
 }

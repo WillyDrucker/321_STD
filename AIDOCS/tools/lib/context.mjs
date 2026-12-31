@@ -2,9 +2,12 @@
 // updated, what came since in the dependencies and the repository, and what was said since then
 // that this session no longer has in front of it. It notes what it read and when, for mark to go by.
 
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
 import { dependencyChange, dependencyNames } from "./dependencies.mjs";
 import { gitRead } from "./git.mjs";
-import { ROOT } from "./paths.mjs";
+import { fromRoot, ROOT, SAID } from "./paths.mjs";
 import { coveredTo, loadState, saveState, sessionId } from "./state.mjs";
 import { clip, localTime, plural, wordCount } from "./text.mjs";
 import { saidSince } from "./transcript.mjs";
@@ -33,23 +36,25 @@ function repositoryLines() {
   return out;
 }
 
-// The count comes first and the messages last, so output a tool cuts short still says what's missing. The
-// record comes after all of it, or mark would count as read what a failure kept from everybody.
+// What was said goes in a file, since a session often cuts a long output short, and mark counts all of it as read.
+// The record comes last, so a failure on the way records nothing.
 export function cmdContext() {
   const state = loadState();
   const dependencies = dependencyNames();
   const read = { at: new Date(Date.now() - WRITTEN_MS).toISOString(), by: sessionId(), dependencies };
   const last = Date.parse(state.update?.at);
-  const { rows, found } = saidSince(coveredTo(state));
+  const from = coveredTo(state);
+  const { rows, found } = saidSince(from);
   const repository = repositoryLines();
-  console.log(last ? `notes: last updated ${localTime(last)}` : "notes: no update on record here, so this covers the last 7 days");
+  console.log(last ? `notes: last updated ${localTime(last)}, with what was said until ${localTime(from)}` : "notes: no update on record here, so this covers the last 7 days");
   if (rows.length > 0) {
+    mkdirSync(dirname(fromRoot(SAID)), { recursive: true });
+    writeFileSync(fromRoot(SAID), rows.map((r) => `[${localTime(r.at)}] ${r.who.toUpperCase()}: ${r.text}\n`).join("\n"), "utf8");
     const words = rows.reduce((n, r) => n + wordCount(r.text), 0);
-    console.log(`said since then, and no longer in front of you: ${rows.length} ${plural(rows.length, "message", "messages")}, ${words} words, at the end of this output. Read them all.`);
+    console.log(`said since then, and no longer in front of you: ${rows.length} ${plural(rows.length, "message", "messages")}, ${words} words, all of them in ${SAID}. Read that file to its end.`);
   } else console.log(found ? "said since then: all of it is still in front of you." : "said since then: this session has no transcript here that reads, so go by what you have in front of you.");
   const change = dependencyChange(state.update?.dependencies, dependencies);
   if (change) console.log(change);
   for (const line of repository) console.log(line);
-  for (const r of rows) console.log(`\n[${localTime(r.at)}] ${r.who.toUpperCase()}: ${r.text}`);
   saveState({ ...state, read });
 }

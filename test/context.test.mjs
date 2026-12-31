@@ -13,6 +13,12 @@ import { done, project, STATE } from "./lib/project.mjs";
 const p = await project("ContextProj");
 const words = (n) => Array(n).fill("word").join(" ");
 const passes = (why) => done(p.engine("mark"), why);
+// What a session gets to read: the command's own lines, and the file they name.
+const SAID = "TEMP/SAID-SINCE.md";
+async function read() {
+  const { code, out } = await p.engine("context");
+  return { code, out: out.includes(SAID) ? `${out}\n${p.read(SAID)}` : out };
+}
 
 test("context names a dependency that came or went, and mark settles it", async () => {
   const packages = (text) => p.write("package.json", text);
@@ -71,7 +77,7 @@ async function context(own, updated = 0) {
   const at = new Date(START + updated * 60_000).toISOString();
   p.write(STATE, JSON.stringify({ update: { at, covered_to: at } }));
   p.env.CLAUDE_CODE_SESSION_ID = own;
-  const { code, out } = await p.engine("context");
+  const { code, out } = await read();
   assert.equal(code, 0, out);
   return out;
 }
@@ -169,17 +175,17 @@ test("what lands while the notes are written waits for the next update", async (
   assert.match(await context("own"), /said before/);
   transcript("other", [typed(5, "said before"), typed(minutes(0), "said meanwhile")]);
   await passes("the notes from the first read");
-  const next = (await p.engine("context")).out;
+  const next = (await read()).out;
   assert.ok(next.includes("said meanwhile") && !next.includes("said before"), next);
   await passes("the notes from the second read");
   transcript("other", [typed(minutes(0), "said since")]);
   await passes("an update that never ran context");
-  assert.match((await p.engine("context")).out, /said since/);
+  assert.match((await read()).out, /said since\n/);
 
   const queued = line(minutes(-5), { type: "attachment", attachment: { type: "queued_command", origin: { kind: "human" }, prompt: "typed before the read" } });
   await passes("the notes from that read");
   transcript("other", [queued, answer(minutes(1), "read after it")]);
-  assert.match((await p.engine("context")).out, /typed before the read/);
+  assert.match((await read()).out, /typed before the read/);
 
   // One session's read says nothing about what another one saw.
   const covered = () => JSON.parse(p.read(STATE)).update.covered_to;
@@ -193,12 +199,12 @@ test("what lands while the notes are written waits for the next update", async (
   p.env.CLAUDE_CODE_SESSION_ID = "own";
   await passes("the first reader's notes");
   assert.equal(covered(), since);
-  assert.match((await p.engine("context")).out, /between two readers/);
+  assert.match((await read()).out, /between two readers/);
 
   p.write(STATE, "{}");
   transcript("other", [typed(minutes(-3 * 24 * 3600), "three days ago")]);
   await passes("a first update that never ran context");
-  assert.match((await p.engine("context")).out, /three days ago/);
+  assert.match((await read()).out, /three days ago/);
 });
 
 test("a context that fails records nothing", async () => {
@@ -213,8 +219,21 @@ test("a context that fails records nothing", async () => {
   assert.equal(p.read(STATE), state);
   writeFileSync(p.at(".git/index"), index);
   await passes("notes from a session that saw nothing");
-  assert.match((await p.engine("context")).out, /said before it broke/);
+  assert.match((await read()).out, /said before it broke/);
   p.remove(STATE);
+});
+
+test("what was said is in a file, so a cut output loses none of it, and mark clears it away", async () => {
+  transcript("own", COMPACTED);
+  transcript("other", Array.from({ length: 80 }, (_, i) => typed(50 + i, `message ${i + 1} ${words(100)}`)));
+  await context("own");
+  const { out } = await p.engine("context");
+  assert.ok(out.length < 2000, `${out.length} characters`);
+  assert.ok(out.split("\n").slice(0, 5).join("\n").includes(`82 messages, 8169 words, all of them in ${SAID}`), out);
+  const said = p.read(SAID);
+  for (let i = 1; i <= 80; i++) assert.ok(said.includes(`USER: message ${i} word`), `message ${i}`);
+  await passes("the notes from that file");
+  assert.ok(!p.has(SAID));
 });
 
 test("context finds the transcripts where Claude Code's own setting puts them", async () => {

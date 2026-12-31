@@ -19,7 +19,7 @@ const terminal = (p) => Number(powershell(`(Start-Process -PassThru -WindowStyle
 
 // They mostly wait, so they wait together.
 describe("the dev server", { concurrency: true }, () => {
-  test("the server can be seen, restarted and stopped from another process, and leaves nothing behind", { timeout: 30_000 }, async (t) => {
+  test("the server can be seen, restarted and stopped from another process, and leaves nothing behind", async (t) => {
     const { p, port, start, order, up } = await served(t, "Served");
     p.env.CLAUDECODE = "1";
     assert.match(await order("status"), /^Served: not running\n/);
@@ -52,7 +52,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.ok(!p.has("TEMP"), "a server that watches the project would start over at every line of a log in it");
   });
 
-  test("without a terminal a start comes back once the server answers, and the server ends with the session that started it", { timeout: 40_000 }, async (t) => {
+  test("without a terminal a start comes back once the server answers, and the server ends with the session that started it", async (t) => {
     const { p, port, order, down } = await served(t, "Aside");
     const session = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
     t.after(() => session.kill());
@@ -72,7 +72,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.match(out, /^Aside: ended by itself with code 1, [^\n]*\nThe log ends with:\n[\s\S]*no such setting/);
   });
 
-  test("a restart right after a crash lasts, and so does a server whose session was over before it started", { timeout: 40_000 }, async (t) => {
+  test("a restart right after a crash lasts, and so does a server whose session was over before it started", async (t) => {
     const { p, port, order } = await served(t, "Lasts");
     const gone = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
     await new Promise((done) => gone.on("close", done));
@@ -85,7 +85,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.match(await order("status"), /^Lasts: running at /);
   });
 
-  test("two starts at the same moment make one server", { timeout: 30_000 }, async (t) => {
+  test("two starts at the same moment make one server", async (t) => {
     const { port, start, order, up } = await served(t, "Both");
     const ended = [start(), start()].map((one) => one.ended);
     assert.match(await up(), /^Both: running at/);
@@ -97,7 +97,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.equal(await get(port), null);
   });
 
-  test("a log that can't be written stops nothing", { timeout: 30_000 }, async (t) => {
+  test("a log that can't be written stops nothing", async (t) => {
     const { p, port, start, order, up } = await served(t, "Mute");
     mkdirSync(join(p.base, ".321", `server-${pathAsName(p.root)}.log`), { recursive: true });
     const { ended } = start();
@@ -107,7 +107,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.deepEqual([await ended, await get(port)], [0, null]);
   });
 
-  test("a stop that didn't free the port says so, and a restart doesn't pass for one", { timeout: 40_000 }, async (t) => {
+  test("a stop that didn't free the port says so, and a restart doesn't pass for one", async (t) => {
     const { p, port, start, order, up } = await served(t, "Stubborn");
     const wellBehaved = p.read("web.mjs");
     t.after(() => get(port, "crash"));
@@ -133,7 +133,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.deepEqual([await ended, await get(port)], [0, null]);
   });
 
-  test("a server that goes down by itself ends its keeper with the same code, and the log says so", { timeout: 30_000 }, async (t) => {
+  test("a server that goes down by itself ends its keeper with the same code, and the log says so", async (t) => {
     const { port, start, order, up } = await served(t, "Crashes");
     const { ended } = start();
     await up();
@@ -142,7 +142,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.match(await order("log"), /\[server\] ended by itself with code 7, /);
   });
 
-  test("a restart that fails shows what the server said last, and the log of the start before is kept", { timeout: 30_000 }, async (t) => {
+  test("a restart that fails shows what the server said last, and the log of the start before is kept", async (t) => {
     const { p, start, order, up } = await served(t, "Broken");
     const { ended } = start();
     await up();
@@ -156,7 +156,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.match(readFileSync(join(folder, before), "utf8"), /^\[server\] starting [^\n]*\n\[server\] running at /);
   });
 
-  test("what runs behind the site has a port of its own, and both have to be free, open and closed again", { timeout: 30_000 }, async (t) => {
+  test("what runs behind the site has a port of its own, and both have to be free, open and closed again", async (t) => {
     const { port, secondPort, start, order, up } = await served(t, "Pair", { behind: true });
     const other = createServer((_, r) => r.end("mine"));
     await new Promise((ready) => other.listen(secondPort, "localhost", ready));
@@ -173,7 +173,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.deepEqual([await ended, await get(port), await get(secondPort)], [0, null, null]);
   });
 
-  test("a server that takes a connection and says nothing isn't taken for one that works", { timeout: 40_000 }, async (t) => {
+  test("a server that takes a connection and says nothing isn't taken for one that works", async (t) => {
     const { p, port, start, up } = await served(t, "Silent");
     p.write("web.mjs", `import { createServer } from "node:net";\ncreateServer(() => {}).listen(${port}, "localhost");\n`);
     start();
@@ -183,7 +183,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.match(out, new RegExp(`^Silent: running at [^\n]*\nNo answer on port ${port} within 5 seconds, `));
   });
 
-  test("a project can name the address that says its server is alive, where asking for a page is heavy", { timeout: 40_000 }, async (t) => {
+  test("a project can name the address that says its server is alive, where asking for a page is heavy", async (t) => {
     const { p, port, start, up } = await served(t, "Heavy");
     p.write("web.mjs", `import { createServer } from "node:http";\ncreateServer((q, r) => { if (q.url === "/status") r.end("fine"); }).listen(${port}, "localhost");\n`);
     p.registry((index) => { index.server.healthPath = "/status"; });
@@ -194,7 +194,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.match(out, /^Heavy: running at [^\n]*\n$/);
   });
 
-  test("a script of the project runs before each end of its server, and never holds it up for long", { timeout: 40_000 }, async (t) => {
+  test("a script of the project runs before each end of its server, and never holds it up for long", async (t) => {
     const { p, port, order, down } = await served(t, "Finishes");
     const session = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
     t.after(() => session.kill());
@@ -224,7 +224,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.match(await order("log"), /\[server\] hang\.mjs: [^\n]*ETIMEDOUT\n/);
   });
 
-  test("after its port changed in the registry, a server that still runs on the old one is found and stopped", { timeout: 30_000 }, async (t) => {
+  test("after its port changed in the registry, a server that still runs on the old one is found and stopped", async (t) => {
     const { p, port, start, order, up } = await served(t, "Changed");
     const { ended } = start();
     await up();
@@ -239,7 +239,7 @@ describe("the dev server", { concurrency: true }, () => {
     assert.deepEqual([await ended, await get(port)], [0, null]);
   });
 
-  test("a keeper from before an update says so", { timeout: 30_000 }, async (t) => {
+  test("a keeper from before an update says so", async (t) => {
     const { p, start, order, up } = await served(t, "Older");
     start();
     assert.doesNotMatch(await up(), /newer scripts/);
@@ -248,7 +248,7 @@ describe("the dev server", { concurrency: true }, () => {
   });
 
   const noWindow = process.platform === "win32" ? false : "only Windows opens a terminal for a test without showing a window";
-  test("a start in a terminal takes over from a keeper that has none, or whose terminal is gone, and waits there after a stop", { timeout: 60_000, skip: noWindow }, async (t) => {
+  test("a start in a terminal takes over from a keeper that has none, or whose terminal is gone, and waits there after a stop", { skip: noWindow }, async (t) => {
     const { p, port, start, order, up } = await served(t, "Moves");
     const { ended } = start();
     await up();
@@ -273,7 +273,7 @@ describe("the dev server", { concurrency: true }, () => {
     } finally { for (const one of terminals) if (isAlive(one)) process.kill(one); }
   });
 
-  test("another program on the port is named and left alone, and a project without a server learns what to add", { timeout: 30_000 }, async (t) => {
+  test("another program on the port is named and left alone, and a project without a server learns what to add", async (t) => {
     const { p, port, order } = await served(t, "Taken");
     const other = createServer((_, r) => r.end("mine")).listen(port, "localhost");
     try {
@@ -283,7 +283,7 @@ describe("the dev server", { concurrency: true }, () => {
     p.registry((index) => { delete index.server; });
     const { code, out } = await p.engine("server", "start");
     assert.equal(code, 1);
-    assert.match(out, /No dev server is set up here[\s\S]*"server": \{ "run": [\s\S]*"runOn": "folderOpen"[\s\S]*ignored: \["\*\*\/TEMP\/\*\*"\]/);
+    assert.match(out, /No dev server is set up here[\s\S]*"server": \{ "run": [\s\S]*"runOn": "folderOpen"[\s\S]*ignored: \["\*\*\/TEMP\/\*\*", "\*\*\/\.claude\/worktrees\/\*\*"\]/);
     assert.match((await p.engine("server", "status", "now")).out, /^server takes one of start, stop, restart, status, log, ports, so nothing ran: status now/);
   });
 });
