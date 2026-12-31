@@ -12,6 +12,7 @@ A person builds with an AI. The AI is quick, thorough and forgets everything whe
 - **Light beats complete.** Every line a session reads costs something in every session. So a rule has a purpose and a few bullets, and each note has a length.
 - **Standards first.** Rules and skills are Claude Code's own formats, and Node and git do what they can do. Our own code starts where those end.
 - **Shared and own are apart.** What's shared is the same in every project, and an update replaces it. What a project adds sits next to it, and no update touches that.
+- **What only some can use is an extra.** It comes to a project when somebody asks for it, and the registry remembers that. Everybody else never has to wonder what it is.
 - **The newest version does the work.** An install and an update run from outside the project, so an old copy never has to update itself.
 - **Nothing runs on the side.** No hook records a session while it works. An update reads the conversation Claude Code keeps anyway.
 - **Scripts count, the AI judges.** A script finds in seconds what nobody should have to read for. Whether it matters isn't the script's call.

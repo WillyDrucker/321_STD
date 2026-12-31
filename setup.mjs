@@ -11,7 +11,7 @@ import { parseArgs } from "node:util";
 
 import { gitExit, idsIn, idsOnDisk, isRepository } from "./AIDOCS/tools/lib/git.mjs";
 import { checkLockable, lock, needsLock } from "./AIDOCS/tools/lib/lock.mjs";
-import { inPlace, isSamePlace, readJSON, REGISTRY, ROOT as SOURCE, RULES, saveIndex, sharedFolders, SKILLS, STATE, TOOLS } from "./AIDOCS/tools/lib/paths.mjs";
+import { inPlace, isSamePlace, notePath, PC_FOLDER, readJSON, REGISTRY, ROOT as SOURCE, RULES, saveIndex, sharedFolders, SKILLS, STATE, TOOLS } from "./AIDOCS/tools/lib/paths.mjs";
 import { changedHere } from "./AIDOCS/tools/lib/shared.mjs";
 import { fileStamp } from "./AIDOCS/tools/lib/text.mjs";
 import { buildGitignore, readIgnore, renewedIgnore } from "./setup/gitignore.mjs";
@@ -28,6 +28,11 @@ brought up to date.
 
 Without one of these, a new project is what its repository is, and an update changes nothing about it.
 
+  --with code-page     add the two skills that talk with you on a code page you host yourself
+  --without code-page  take them out again
+
+An update keeps what the project has.
+
   --dry-run      only say what would change
 
 Only for a new project:
@@ -39,6 +44,9 @@ const KINDS = { public: "a public project", private: "private", local: "a projec
 
 const VERSION = readJSON(join(SOURCE, "package.json")).version;
 const SHIPPED = readdirSync(join(SOURCE, SKILLS), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+// Skills that only come to a project that asks for them. Its registry remembers it, so an update brings them along.
+const EXTRAS = { "code-page": ["321-StartWatcher", "321-StopWatcher"] };
+const skillsWith = (extras) => SHIPPED.filter((skill) => Object.entries(EXTRAS).every(([extra, skills]) => extras.includes(extra) || !skills.includes(skill)));
 // The name that stands for the project's own in the files a new project gets.
 const TEMPLATE = "PROJECTNAME";
 const KEPT = "TEMP/BEFORE-UPDATE";
@@ -58,12 +66,12 @@ function filesIn(root, folder) {
 const textOf = (path) => { try { return readFileSync(path, "utf8").replaceAll("\r\n", "\n"); } catch { return null; } };
 const same = (root, rel) => textOf(join(SOURCE, rel)) === textOf(join(root, rel));
 
-// What has to change in the shared folders: the ones there that 321_STD doesn't have, and the files to put
-// there after them. `before` are the skills the last update brought.
-function planned(root, before, rules) {
+// What has to change in the shared folders: the ones there that don't belong there now, and the files to put
+// there after them. `before` are the skills that were 321_STD's until now, `now` the ones this project gets.
+function planned(root, before, now, rules) {
   const folders = (skills) => sharedFolders({ engine: { skills } }).filter((folder) => rules || folder !== RULES);
-  const theirs = folders([...new Set([...before, ...SHIPPED])]);
-  const ours = folders(SHIPPED).flatMap((folder) => filesIn(SOURCE, folder));
+  const theirs = folders([...new Set([...before, ...now])]);
+  const ours = folders(now).flatMap((folder) => filesIn(SOURCE, folder));
   const drop = theirs.flatMap((folder) => filesIn(root, folder)).filter((rel) => !ours.includes(rel));
   // Windows takes a name in other capitals for the same file, so that one goes and comes back.
   const going = new Set(drop.map((rel) => rel.toLowerCase()));
@@ -121,23 +129,32 @@ function inShort(files) {
   return [...below(RULES), ...skills, ...(scripts > 0 ? [scripts === 1 ? "one script" : `${scripts} scripts`] : [])];
 }
 
+// The extras a project has. In one from before there were any, every project had them, so there it goes by
+// whether anything can use them: this PC knows a code page, or the project has been on one.
+function extrasOf(index, root) {
+  if (Array.isArray(index.engine.extras)) return index.engine.extras.filter((extra) => Object.hasOwn(EXTRAS, extra));
+  return existsSync(join(PC_FOLDER, "code-page.json")) || existsSync(join(root, notePath(index, "ENV_CODE").replace("AIDOCS/", "AIDOCS/ENV/"))) ? ["code-page"] : [];
+}
+
 // `privacy` is the setting that was asked for, if one was.
-function update(root, privacy, dryRun) {
+function update(root, { with: add, without }, privacy, dryRun) {
   let index = readJSON(join(root, REGISTRY));
   const old = index.engine?.version;
   if (!Array.isArray(index.engine?.skills)) stop(`${index.project_name} has a copy that's too old to update (${old}). Delete ${REGISTRY} and run this again with --name ${index.project_name}${index.privacy === "public" ? " --public" : ""}. That sets it up anew, and the notes and everything else of its own stay.`);
   // A name no shared skill ever had would point the update at something of the project's own.
   const before = index.engine.skills.filter((name) => /^321(-\w+)*$/.test(name));
-  const taken = SHIPPED.filter((name) => !before.includes(name) && filesIn(root, `${SKILLS}/${name}`).some((rel) => !same(root, rel)));
+  const extras = [...new Set([...extrasOf(index, root), ...(add ? [add] : [])])].filter((extra) => extra !== without);
+  const skills = skillsWith(extras);
+  const taken = skills.filter((name) => !before.includes(name) && filesIn(root, `${SKILLS}/${name}`).some((rel) => !same(root, rel)));
   if (taken.length > 0) stop(`${index.project_name} has a skill of its own named ${taken.join(", ")}, and 321_STD has one with that name now. Rename the project's first. Nothing changed.`);
 
-  const plan = planned(root, before, existsSync(join(root, RULES)));
+  const plan = planned(root, before, skills, existsSync(join(root, RULES)));
   if (privacy) index = setPrivacy(index, root, privacy, dryRun);
   const ignore = renewedIgnore(index, root);
   const open = needsLock(index, root);
   if (open) checkLockable(root);
   const files = [...plan.put, ...plan.drop];
-  const engine = { version: VERSION, skills: SHIPPED };
+  const engine = { version: VERSION, skills, extras };
   if (files.length === 0 && ignore === null && !open && JSON.stringify(index.engine) === JSON.stringify(engine)) {
     console.log(`321_STD: ${index.project_name} is up to date, at ${VERSION}.`);
     if (!dryRun) checkUp(root);
@@ -149,6 +166,7 @@ function update(root, privacy, dryRun) {
   console.log(`321_STD: ${index.project_name}, ${old === VERSION ? VERSION : `${old} -> ${VERSION}`}${dryRun ? ". A dry run, so nothing changed" : ""}`);
   say("new or changed", inShort(plan.put));
   say("gone", inShort(plan.drop));
+  say("an extra now, and --with brings it back", Object.keys(EXTRAS).filter((extra) => !extras.includes(extra) && EXTRAS[extra].some((skill) => before.includes(skill))));
   if (ignore !== null) console.log("  .gitignore: the lines it lacked, for what stays off git");
   if (open) console.log("  git: the lock on every push to the internet");
   say("the project had changed these itself, so see what still counts", changed);
@@ -168,13 +186,15 @@ function update(root, privacy, dryRun) {
 const withoutRules = (agents) => agents.replace(/^- The shared rules are .*\n- If AGENTS\.md or one of .*$/m, "- This project's rules are in .claude/rules. Claude loads them by itself, any other AI reads them first.");
 
 // A project gets every file it doesn't have. What's there already stays, except under a shared name.
-async function install(root, { name = basename(root), "no-rules": bare }, asked, dryRun) {
+async function install(root, { name = basename(root), "no-rules": bare, with: add }, asked, dryRun) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) stop(`"${name}" can't be a project's name. Give one with --name: a letter or a digit first, then letters, digits, _ and -.`);
   const seen = asked ?? await whoSees(root);
   // Off git is the side a note can come back from. On no host yet, nobody else can see it.
   const privacy = seen === "unhosted" ? "private" : seen ?? "public";
   if (privacy === "local") checkLockable(root);
-  const plan = planned(root, [], !bare);
+  const extras = add ? [add] : [];
+  const skills = skillsWith(extras);
+  const plan = planned(root, SHIPPED, skills, !bare);
   // .gitignore comes first, so git never sees what it keeps out.
   const ignore = readIgnore(root);
   const files = { ".gitignore": buildGitignore(privacy, ignore, root) };
@@ -198,7 +218,7 @@ async function install(root, { name = basename(root), "no-rules": bare }, asked,
   mkdirSync(join(root, "AIDOCS"), { recursive: true });
   for (const [rel, text] of Object.entries(files)) if (!there.includes(rel)) writeFileSync(join(root, rel), text, "utf8");
   lay(root, plan, kept, folder);
-  saveIndex({ project_name: name, privacy, engine: { version: VERSION, skills: SHIPPED } }, root);
+  saveIndex({ project_name: name, privacy, engine: { version: VERSION, skills, extras } }, root);
   if (empty && !isRepository(root)) execFileSync("git", ["-C", root, "init", "--quiet"], { stdio: ["ignore", "ignore", "pipe"] });
   if (needsLock({ privacy }, root)) lock(root);
   if (privacy === "local" && !isRepository(root)) console.log("  there's no repository yet, so nothing is locked. Run this again with --local once there is one");
@@ -214,9 +234,12 @@ function projectAbove(folder) {
 async function main() {
   let options, folders;
   try {
-    ({ values: options, positionals: folders } = parseArgs({ allowPositionals: true, options: { name: { type: "string" }, public: { type: "boolean" }, private: { type: "boolean" }, local: { type: "boolean" }, "no-rules": { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" } } }));
+    ({ values: options, positionals: folders } = parseArgs({ allowPositionals: true, options: { name: { type: "string" }, public: { type: "boolean" }, private: { type: "boolean" }, local: { type: "boolean" }, with: { type: "string" }, without: { type: "string" }, "no-rules": { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" } } }));
     if (folders.length > 1) throw new Error(`One folder at a time, not ${folders.length}.`);
     if (Object.keys(KINDS).filter((kind) => options[kind]).length > 1) throw new Error("Only one of --public, --private and --local.");
+    if (options.with !== undefined && options.without !== undefined) throw new Error("Only one of --with and --without.");
+    const unknown = [options.with, options.without].find((extra) => extra !== undefined && !Object.hasOwn(EXTRAS, extra));
+    if (unknown !== undefined) throw new Error(`There's no extra named "${unknown}", only ${Object.keys(EXTRAS).join(", ")}.`);
   } catch (e) { stop(`${e.message}\n\n${USAGE}`, 2); }
   if (options.help) { console.log(USAGE); return; }
   if (gitExit(SOURCE, ["--version"]) !== 0) stop("git doesn't run here, and 321_STD needs it. Install it first.");
@@ -236,7 +259,7 @@ async function main() {
   }
   const misplaced = ONLY_NEW.find((name) => options[name] !== undefined);
   if (misplaced) stop(`this project is set up already, and --${misplaced} is only for a new one.`);
-  update(root, privacy, dryRun);
+  update(root, options, privacy, dryRun);
 }
 
 try { await main(); } catch (e) { stop(`${e.message}. If anything changed already, running this again finishes it.`); }

@@ -2,13 +2,16 @@
 // own stays as it is through both.
 
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, parse } from "node:path";
 import { test } from "node:test";
 
 import { done, IN_ORDER, newer, project, REAL, real, REGISTRY, RULES, SKILLS } from "./lib/project.mjs";
 
 const shipped = readdirSync(join(REAL, SKILLS)).sort();
+// What every project gets, without the skills of an extra.
+const WATCHER = ["321-StartWatcher", "321-StopWatcher"];
+const always = shipped.filter((name) => !WATCHER.includes(name));
 const refused = async (running, why, code = 20) => { const r = await running; assert.equal(r.code, code, r.out); assert.match(r.out, why); };
 
 // A skill, a rule and own steps like the ones a project adds, and what its registry lists for them.
@@ -24,10 +27,10 @@ test("a new project gets every file, with its name in each, and a repository", a
   const p = await project("321New", { guide: true });
   const laid = p.all();
   assert.deepEqual(Object.keys(laid).filter((rel) => rel.startsWith("AIDOCS/321New_")).sort(), ["AUTO-PUSH", "BACKLOG", "DEV-AUDIT", "IDEAS", "MEMORY", "SESSION", "SESSION_EXTENDED", "SETUP"].map((note) => `AIDOCS/321New_${note}.md`));
-  assert.deepEqual(readdirSync(p.at(SKILLS)).sort(), shipped);
+  assert.deepEqual(readdirSync(p.at(SKILLS)).sort(), always);
   assert.deepEqual(readdirSync(p.at(".claude/rules")), ["321_STD"], "321_STD's own rules stay in 321_STD");
   assert.ok(!Object.values(laid).some((text) => text.includes("PROJECTNAME")));
-  assert.deepEqual(p.index(), { project_name: "321New", privacy: "private", engine: { version: JSON.parse(real("package.json")).version, skills: shipped } });
+  assert.deepEqual(p.index(), { project_name: "321New", privacy: "private", engine: { version: JSON.parse(real("package.json")).version, skills: always, extras: [] } });
   assert.ok(p.has(".git") && p.has(".gitignore"));
   assert.equal(p.read("CLAUDE.md").trim(), "@AGENTS.md", "Claude reads this one, and it only sends it there");
   assert.match(p.installed, /Now follow AIDOCS\/321New_SETUP\.md in .*321New\. It's the second half of the install\.\n$/);
@@ -77,7 +80,7 @@ test("a project can go without the shared rules, and no update brings them", asy
 });
 
 test("an update brings every shared file, and leaves everything of the project's own as it is", async () => {
-  const p = await project("Grown", { existing: OWN });
+  const p = await project("Grown", { existing: OWN, args: ["--with", "code-page"] });
   p.write("UPDATE", "# Grown - Update\n\nWrite the hours down too.\n");
   p.write("SESSION", p.read("SESSION").replaceAll("\n", "\r\n"));
   p.registry((index) => { index.files = { "scrape.how": "./docs/scrape.md" }; index.exposure = { skip_secret_scan: ["vendor/**"] }; });
@@ -111,10 +114,55 @@ test("an update brings every shared file, and leaves everything of the project's
   assert.equal(now[`${SKILLS}/321-Update/SKILL.md`], "the new update\n");
   assert.equal(now[`${SKILLS}/321-Tidy/HOW.md`], "its second file\n");
   assert.ok(!p.has(`${SKILLS}/321-StopWatcher`), "with its folder");
-  assert.deepEqual(p.index(), { ...JSON.parse(before[REGISTRY]), engine: { version: "9.9.9", skills: [...shipped.filter((name) => name !== "321-StopWatcher"), "321-Tidy"].sort() } });
+  assert.deepEqual(p.index(), { ...JSON.parse(before[REGISTRY]), engine: { version: "9.9.9", skills: [...shipped.filter((name) => name !== "321-StopWatcher"), "321-Tidy"].sort(), extras: ["code-page"] } });
   assert.match(await done(p.from(std)), /is up to date, at 9\.9\.9/);
   await done(p.setup());
   assert.ok(!p.has(`${SKILLS}/321-Tidy`) && !p.has("AIDOCS/tools/lib/extra") && p.has(`${SKILLS}/321-ScrapeProvider/cases/odd.md`), "what 321_STD drops goes, folder and all");
+});
+
+test("the code page is an extra: a project gets its skills when somebody asks, and an update remembers that", async () => {
+  const p = await project("Asked", { git: true });
+  const has = () => WATCHER.map((name) => p.has(`${SKILLS}/${name}/SKILL.md`));
+  assert.deepEqual(has(), [false, false]);
+  assert.match(await done(p.setup("--with", "code-page")), /^321_STD: Asked, \S+\n {2}new or changed: 321-StartWatcher\/ADD-PROJECT\.md, \/321-StartWatcher, \/321-StopWatcher\ndoctor: everything is in order\.\n$/);
+  assert.deepEqual([has(), p.index().engine.skills, p.index().engine.extras], [[true, true], shipped, ["code-page"]]);
+  assert.match(await done(p.setup()), /is up to date/);
+  assert.match(await done(p.setup("--with", "code-page")), /is up to date/, "a second yes changes nothing");
+  await done(p.from(newer()));
+  assert.deepEqual(has(), [true, true], "an update keeps them");
+  assert.match(await done(p.setup("--without", "code-page")), /\n {2}gone: .*\/321-StopWatcher\n {2}an extra now, and --with brings it back: code-page\n/);
+  assert.deepEqual([has(), p.has(`${SKILLS}/321-StartWatcher`), p.index().engine.extras], [[false, false], false, []]);
+  await done(p.from(newer()));
+  assert.deepEqual(has(), [false, false], "and an update keeps a no");
+  const fresh = await project("FromTheStart", { args: ["--with", "code-page"] });
+  assert.deepEqual(fresh.index().engine.skills, shipped);
+  await refused(p.setup("--with", "coffee"), /There's no extra named "coffee", only code-page\./, 2);
+  await refused(p.setup("--with", "code-page", "--without", "code-page"), /Only one of --with and --without/, 2);
+});
+
+test("a project from before there were extras keeps the code page only where something can use it", async () => {
+  // Every project had the two skills then, and no registry said a word about it.
+  const before = async (name) => { const p = await project(name, { args: ["--with", "code-page"] }); p.registry((index) => { delete index.engine.extras; }); p.commit("as it was"); return p; };
+  const nobody = await before("Nobody");
+  nobody.write(`${SKILLS}/321-StopWatcher/SKILL.md`, "Stop it our way.\n");
+  const out = await done(nobody.setup());
+  assert.match(out, /\n {2}an extra now, and --with brings it back: code-page\n/);
+  const [folder] = readdirSync(nobody.at("TEMP/BEFORE-UPDATE"));
+  assert.equal(nobody.read(`TEMP/BEFORE-UPDATE/${folder}/claude/skills/321-StopWatcher/SKILL.md`), "Stop it our way.\n", "what somebody wrote in one is kept");
+  assert.deepEqual([nobody.has(`${SKILLS}/321-StopWatcher`), nobody.index().engine.skills, nobody.index().engine.extras], [false, always, []]);
+  const onThisPc = await before("OnThisPc");
+  mkdirSync(join(onThisPc.base, ".321"), { recursive: true });
+  writeFileSync(join(onThisPc.base, ".321/code-page.json"), "{}\n");
+  const onAPage = await before("OnAPage");
+  onAPage.write("AIDOCS/ENV/OnAPage_ENV_CODE.md", "# The code page\n");
+  for (const p of [onThisPc, onAPage]) {
+    assert.doesNotMatch(await done(p.setup()), /gone:|an extra now/, p.root);
+    assert.deepEqual([p.index().engine.skills, p.index().engine.extras], [shipped, ["code-page"]]);
+  }
+  // A folder of theirs from a copy too old to update isn't left behind as the project's own.
+  const anew = await project("Anew", { existing: { [`${SKILLS}/321-StopWatcher/SKILL.md`]: "An old copy.\n" } });
+  assert.ok(!anew.has(`${SKILLS}/321-StopWatcher`));
+  assert.match(anew.installed, /replaced, with the old text in TEMP\/BEFORE-UPDATE\/\S+: .*321-StopWatcher\/SKILL\.md/);
 });
 
 test("a shared file the project changed is named by doctor, then by the update, which keeps its old text", async () => {
@@ -184,7 +232,7 @@ test("a name in the registry that no shared skill has points an update at nothin
   p.registry((index) => { index.engine.skills.push("", "..", "../../docs", "release-notes", 42); });
   await done(p.setup());
   for (const [rel, text] of Object.entries(OWN)) assert.equal(p.read(rel), text, rel);
-  assert.deepEqual(p.index().engine.skills, shipped);
+  assert.deepEqual(p.index().engine.skills, always);
 });
 
 test("an update that broke off while it changed the rules brings them on the next run", async () => {
@@ -205,7 +253,7 @@ test("an update that broke off while it changed the rules brings them on the nex
 test("a file beside the shared skills, such as the one a Mac leaves, is no skill", async () => {
   const p = await project("Finder");
   await done(p.from(newer((next) => next.write(`${SKILLS}/.DS_Store`, "x"))));
-  assert.deepEqual(p.index().engine.skills, shipped);
+  assert.deepEqual(p.index().engine.skills, always);
 });
 
 test("Windows line endings alone are no change", async () => {

@@ -29,7 +29,7 @@ Without an assistant, run this in the project's folder. It's the same on Windows
 npx --yes --allow-git=root git+https://321done.ai/std
 ```
 
-If PowerShell says that running scripts is disabled, type `npx.cmd` instead of `npx`. Then ask your assistant to follow `AIDOCS/MY_PROJECT_SETUP.md`, which fills in the notes. Put `--help` behind the line to see its options: another name, going without the shared rules, or a dry run.
+If PowerShell says that running scripts is disabled, type `npx.cmd` instead of `npx`. Then ask your assistant to follow `AIDOCS/MY_PROJECT_SETUP.md`, which fills in the notes. Put `--help` behind the line to see its options: another name, going without the shared rules, an extra, or a dry run.
 
 ### What it adds
 
@@ -88,10 +88,15 @@ All your projects are on one list, so no two of them take the same port. `server
 | `/321-AutoPush` | Updates the notes, runs the checks, commits, pushes and follows the project's release steps. `-FULL` checks every section of the notes first. |
 | `/321-DevAudit` | Makes the code and the docs lean, consistent and clearly named, on the framework's own standards, while everything keeps working. Alone it takes what changed since the last audit. `-AUTO` goes over the whole project. `-FULL` overhauls it file by file, new major versions of its packages and leftovers included. |
 | `/321-Compact` | Writes down what the session has to keep, and puts it on your clipboard. Type `/compact` and a space, paste it, and press Enter. |
-| `/321-StartWatcher` | Talks with you on a code page you host, while you're away from the PC. `/321-StopWatcher` ends it, and with `-FULL` takes the project off the page. |
 | `/321-UpdateSync` | Brings the project's copy of 321_STD up to date. |
 
 `/321` lists the ones the project has, your own too. You can also ask in plain words. There are only two switches. `-FULL` does the whole job, and only the audit has `-AUTO`, for the thorough one in between.
+
+### An extra: the code page
+
+A project gets two more skills only when you ask for them, with `--with code-page` behind the line from above. `/321-StartWatcher` talks with you on a page you host yourself, while you're away from the PC. `/321-StopWatcher` ends that, and with `-FULL` takes the project off the page.
+
+They talk to your page and to nobody else, 321DONE included. The page and its scripts aren't in here, so without one of your own they'd do nothing. An update keeps what you chose, and `--without code-page` takes them out again.
 
 ## Adding your own
 

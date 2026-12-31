@@ -2,6 +2,11 @@
 
 **Purpose:** What each version brought, the newest on top, for whoever wants to know what an update changes. The details are in git. `CHANGELOG.md` in this repository is the blank one every project gets.
 
+## 1.7.0
+
+- **The code page is an extra.** `/321-StartWatcher` and `/321-StopWatcher` only come to a project that asks for them, with `--with code-page`. They talk with you on a page you host yourself, so everybody without one had two skills that did nothing. A project that can use them keeps them, since the first update looks whether this PC or the project has a code page. After that the registry remembers it, and `--without code-page` takes them out.
+- **An install asks about it only where there's a code page.** On any other PC nobody has to wonder what that is.
+
 ## 1.6.1
 
 - **The install line names 321done.ai in place of a GitHub account.** It's `npx --yes --allow-git=root git+https://321done.ai/std`, and `/321-UpdateSync` uses it too. The source is still on GitHub, and the site leads git there. The line before it keeps working.
